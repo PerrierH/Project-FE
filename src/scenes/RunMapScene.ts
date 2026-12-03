@@ -261,7 +261,11 @@ export class RunMapScene extends Phaser.Scene {
 
   private launchBattle(node: RunNode): void {
     // Le boss a sa carte (salle du trône) ; les autres combats tirent au sort.
-    const mapId = node.type === 'boss' ? BOSS_MAP_ID : randomBattleMapId();
+    if (node.type !== 'boss' && !node.mapId) {
+      node.mapId = randomBattleMapId();
+      saveRun(this.run);
+    }
+    const mapId = node.type === 'boss' ? BOSS_MAP_ID : node.mapId!;
     const mapDef = mapById(mapId);
     const players = rosterToUnits(this.run, mapDef.playerSpawns);
     if (players.length === 0) {

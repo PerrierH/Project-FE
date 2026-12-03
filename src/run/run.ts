@@ -35,6 +35,8 @@ export interface RunNode {
   idx: number; // position horizontale dans l'étage
   type: NodeType;
   children: string[]; // ids des nœuds accessibles à l'étage suivant
+  /** Carte tirée au sort une fois, pour qu'un rechargement reprenne le même combat. */
+  mapId?: string;
 }
 
 export interface RosterUnit {
