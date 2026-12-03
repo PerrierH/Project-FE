@@ -22,9 +22,17 @@ npm run dev     # → http://localhost:5173
 
 1. **Écran titre** — profil (runs jouées/gagnées), reprendre ou abandonner une run
 2. **Casernement** — choisis 5 personnages parmi 8 (stats, classes, armes différentes)
-3. **Carte de la run** — 6 étages de nœuds générés aléatoirement : ⚔ Combat, ☠ Élite, 🏕 Repos (+50 % PV), 👑 Boss final
-4. **Combats** — **4 cartes** (rivière, village, lac + salle du trône pour le boss) tirées au sort, ennemis générés et renforcés selon l'étage ; les PV, objets et **morts (permadeath)** persistent entre les combats
-5. **Récompenses** — après chaque victoire, choix d'un bonus d'équipe (stats, soins, objets)
+3. **Carte de la run** — 6 étages de nœuds générés aléatoirement : ⚔ Combat, ☠ Élite, 🏕 Repos (+50 % PV), 🛒 Boutique, ❓ Événement, 🤝 Recrue, 👑 Boss final
+4. **Combats** — **4 cartes** (rivière, village, lac + salle du trône pour le boss) tirées au sort, ennemis générés et renforcés selon l'étage ; les PV, objets, niveaux et **morts (permadeath)** persistent entre les combats
+5. **Récompenses** — après chaque victoire : de l'**or** et le choix d'un bonus d'équipe (stats, soins, objets)
+
+## Progression
+
+- **XP et niveaux** : chaque combat rapporte de l'XP (plus si l'ennemi est plus haut niveau, bonus pour un kill) ; 100 XP = 1 niveau (max 20). Les stats montent au hasard selon les **croissances de la classe** (`growths` dans [gamedata.ts](./src/data/gamedata.ts), logique dans [leveling.ts](./src/core/leveling.ts))
+- **Boutique** : dépense l'or en objets de soin, bonus de stats permanents ou parchemins d'XP ([shop.ts](./src/data/shop.ts))
+- **Événements** : dilemmes à choix (fontaine, coffre piégé, maître d'armes, autel) dans [events.ts](./src/data/events.ts)
+- **Promotion** : au niveau 10, un personnage peut utiliser un **🎖 Sceau de maître** (boutique 120 or, ou garanti en battant une unité d'élite) depuis le roster de la carte (« ⭐ Promouvoir ») : classe avancée (ex. Lord → Great Lord), bonus de stats, arme améliorée, niveau remis à 1, ★ en combat. Données dans `PROMOTIONS` / `WEAPON_UPGRADES` de [gamedata.ts](./src/data/gamedata.ts)
+- **Recrutement** : un voyageur (parmi les persos non choisis) rejoint l'équipe à un niveau proche de la moyenne ; équipe limitée à 5, il faut alors remplacer un membre
 
 ## Sauvegarde
 
@@ -63,10 +71,8 @@ ennemis (voir [CREDITS.md](./CREDITS.md)).
 
 ## Roadmap (prochaines étapes)
 
-1. **Montée de niveau** des unités pendant la run (gains de stats aléatoires à la FE)
-2. **Recrutement** d'unités en cours de route (le « catch » de PokéRogue)
-3. **Objets/reliques** de run qui modifient les règles
-4. **Méta-progression** : déblocage de personnages du casernement entre les runs
-5. **Plus de cartes** (le pack en contient 76) et nœuds événement/boutique
-6. **Backend + comptes** : implémenter `SaveStorage` côté serveur (Node + SQLite)
-7. Animations walk/combat, portraits, sons
+1. **Objets/reliques** de run qui modifient les règles
+2. **Méta-progression** : déblocage de personnages du casernement entre les runs
+3. **Plus de cartes** (le pack en contient 76) et plus d'événements
+4. **Backend + comptes** : implémenter `SaveStorage` côté serveur (Node + SQLite)
+5. Animations walk/combat, portraits, sons

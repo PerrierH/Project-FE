@@ -33,6 +33,10 @@ export interface UnitClass {
   sprite: string;
   /** Hauteur d'une frame du spritesheet stand (16 infanterie, 32 monté). */
   frameH: number;
+  /** Probabilité (en %) de gagner +1 dans chaque stat à chaque niveau. */
+  growths: Stats;
+  /** Classe avancée obtenue par promotion. */
+  promoted?: boolean;
 }
 
 export interface Item {
@@ -48,6 +52,8 @@ export interface Unit {
   team: Team;
   klass: UnitClass;
   stats: Stats;
+  level: number;
+  xp: number;
   currentHp: number;
   weapon: Weapon;
   items: Item[];

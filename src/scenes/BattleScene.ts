@@ -3,12 +3,13 @@ import type { Item, Unit } from '../core/types';
 import type { GameMap } from '../core/grid';
 import { attackRange, manhattan, movementRange, pathTo, terrainAt } from '../core/grid';
 import { forecast, resolveCombat } from '../core/combat';
+import { XP_PER_LEVEL, describeGains, grantXp, xpForFight } from '../core/leveling';
 import { decideAction } from '../core/ai';
 import { createMap, mapById } from '../data/maps';
 import type { MapDef } from '../data/maps';
 import { ensureAnimations, preloadAssets } from '../ui/helpers';
 import type { NodeType } from '../run/run';
-import { applyBattleOutcome, clearRun, loadProfile, loadRun, saveProfile, saveRun } from '../run/run';
+import { applyBattleOutcome, battleGold, clearRun, loadProfile, loadRun, saveProfile, saveRun } from '../run/run';
 
 export const TILE = 48;
 const UI_HEIGHT = 120;
@@ -18,6 +19,7 @@ export interface BattleSetup {
   enemies: Unit[];
   nodeType: NodeType;
   mapId: string;
+  floor: number;
 }
 
 type Phase =
@@ -47,6 +49,7 @@ export class BattleScene extends Phaser.Scene {
   private banner!: Phaser.GameObjects.Text;
   private menu: Phaser.GameObjects.Container | null = null;
   private nodeType: NodeType = 'combat';
+  private floor = 0;
   private mapDef!: MapDef;
 
   constructor() {
@@ -66,6 +69,7 @@ export class BattleScene extends Phaser.Scene {
     this.scale.resize(this.map.width * TILE, this.map.height * TILE + UI_HEIGHT);
     this.units = [...data.players, ...data.enemies];
     this.nodeType = data.nodeType;
+    this.floor = data.floor;
     this.phase = { kind: 'idle' };
     this.turn = 1;
     this.menu = null;
@@ -118,6 +122,11 @@ export class BattleScene extends Phaser.Scene {
       .setOrigin(0, 0.5);
     hpBar.setName('hp');
     container.add([teamMark, sprite, hpBg, hpBar]);
+    if (unit.klass.promoted) {
+      container.add(
+        this.add.text(-TILE * 0.42, -TILE * 0.5, '★', { fontSize: '14px', color: '#ffdd55', stroke: '#000000', strokeThickness: 3 }),
+      );
+    }
     this.unitSprites.set(unit.id, container);
     this.syncUnitSprite(unit);
   }
@@ -167,7 +176,9 @@ export class BattleScene extends Phaser.Scene {
     this.forecastText = this.add
       .text(380, uiY + 30, '', { fontSize: '13px', color: '#ffdd88', lineSpacing: 4 })
       .setWordWrapWidth(this.map.width * TILE - 392);
-    this.logText = this.add.text(380, uiY + 8, '', { fontSize: '12px', color: '#9db8d8', lineSpacing: 2 });
+    this.logText = this.add
+      .text(380, uiY + 8, '', { fontSize: '12px', color: '#9db8d8', lineSpacing: 2 })
+      .setWordWrapWidth(this.map.width * TILE - 392);
     this.logLines = [];
     this.add.text(12, uiY + UI_HEIGHT - 20, 'Clic droit : annuler  ·  survolez un ennemi encadré pour la prévision', {
       fontSize: '11px',
@@ -267,7 +278,7 @@ export class BattleScene extends Phaser.Scene {
     const lines = [`${t.name}  (évit. +${t.avoidBonus}, déf. +${t.defBonus})`];
     if (unit) {
       lines.unshift(
-        `${unit.name} — ${unit.klass.name}  PV ${unit.currentHp}/${unit.stats.hp}`,
+        `${unit.name} — ${unit.klass.name} niv. ${unit.level}${unit.team === 'player' ? ` (XP ${unit.xp}/${XP_PER_LEVEL})` : ''}  PV ${unit.currentHp}/${unit.stats.hp}`,
         `${unit.weapon.name}  For ${unit.stats.str}  Comp ${unit.stats.skl}  Vit ${unit.stats.spd}  Déf ${unit.stats.def}` +
           (unit.items.length > 0 ? `  ·  ${unit.items.map((i) => `${i.name} (${i.uses})`).join(', ')}` : ''),
       );
@@ -483,17 +494,44 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private showHealNumber(unit: Unit, amount: number): void {
+    this.floatText(unit, `+${amount}`, '#55ff88', 18);
+  }
+
+  private floatText(unit: Unit, label: string, color: string, size: number, dy = 0): void {
     const text = this.add
-      .text(unit.x * TILE + TILE / 2, unit.y * TILE, `+${amount}`, {
-        fontSize: '18px',
+      .text(unit.x * TILE + TILE / 2, unit.y * TILE + dy, label, {
+        fontSize: `${size}px`,
         fontStyle: 'bold',
-        color: '#55ff88',
+        color,
         stroke: '#000000',
         strokeThickness: 3,
       })
       .setOrigin(0.5)
       .setDepth(5);
-    this.tweens.add({ targets: text, y: text.y - 24, alpha: 0, duration: 700, onComplete: () => text.destroy() });
+    this.tweens.add({ targets: text, y: text.y - 24, alpha: 0, duration: 900, onComplete: () => text.destroy() });
+  }
+
+  /** Donne de l'XP à l'unité joueur engagée dans le combat (si elle a survécu). */
+  private awardXp(attacker: Unit, defender: Unit, onDone: () => void): void {
+    const player = attacker.team === 'player' ? attacker : defender;
+    const foe = player === attacker ? defender : attacker;
+    if (player.team !== 'player' || player.currentHp <= 0) {
+      onDone();
+      return;
+    }
+    const gain = xpForFight(player.level, foe.level, foe.currentHp <= 0);
+    const ups = grantXp(player, player.klass.growths, gain);
+    this.floatText(player, `+${gain} XP`, '#88ccff', 14, 14);
+    if (ups.length === 0) {
+      onDone();
+      return;
+    }
+    for (const up of ups) {
+      this.addLog(`✨ ${player.name} passe niv. ${up.level} : ${describeGains(up.gains)}`);
+    }
+    this.syncUnitSprite(player);
+    this.time.delayedCall(350, () => this.floatText(player, `NIVEAU ${player.level} !`, '#ffdd55', 22, -8));
+    this.time.delayedCall(1100, onDone);
   }
 
   private finishAction(unit: Unit): void {
@@ -525,7 +563,7 @@ export class BattleScene extends Phaser.Scene {
       if (i >= strikes.length) {
         this.syncUnitSprite(attacker);
         this.syncUnitSprite(defender);
-        onDone();
+        this.awardXp(attacker, defender, onDone);
         return;
       }
       const strike = strikes[i++];
@@ -682,8 +720,13 @@ export class BattleScene extends Phaser.Scene {
       }
 
       saveProfile(profile);
+      const gold = battleGold(this.nodeType, this.floor);
+      run.gold += gold;
+      // Les élites laissent tomber un Sceau de maître.
+      const seal = this.nodeType === 'elite';
+      if (seal) run.seals++;
       saveRun(run);
-      this.endBanner('🏆 VICTOIRE !', () => this.scene.start('reward'));
+      this.endBanner('🏆 VICTOIRE !', () => this.scene.start('reward', { gold, seal }));
       return;
     }
 

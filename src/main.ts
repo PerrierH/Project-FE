@@ -4,6 +4,9 @@ import { TitleScene } from './scenes/TitleScene';
 import { RosterScene } from './scenes/RosterScene';
 import { RunMapScene } from './scenes/RunMapScene';
 import { RewardScene } from './scenes/RewardScene';
+import { ShopScene } from './scenes/ShopScene';
+import { EventScene } from './scenes/EventScene';
+import { RecruitScene } from './scenes/RecruitScene';
 
 const MAP_WIDTH = 15;
 const MAP_HEIGHT = 13;
@@ -16,5 +19,5 @@ new Phaser.Game({
   height: MAP_HEIGHT * TILE + UI_HEIGHT,
   backgroundColor: '#1a1a2e',
   pixelArt: true,
-  scene: [TitleScene, RosterScene, RunMapScene, BattleScene, RewardScene],
+  scene: [TitleScene, RosterScene, RunMapScene, BattleScene, RewardScene, ShopScene, EventScene, RecruitScene],
 });

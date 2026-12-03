@@ -8,7 +8,7 @@ export class RewardScene extends Phaser.Scene {
     super('reward');
   }
 
-  create(): void {
+  create(data: { gold?: number; seal?: boolean }): void {
     resizeToMenu(this);
     ensureAnimations(this);
     const run = loadRun();
@@ -29,6 +29,16 @@ export class RewardScene extends Phaser.Scene {
         color: '#aabbdd',
       })
       .setOrigin(0.5);
+    if (data?.gold) {
+      this.add
+        .text(cx, height * 0.25 + 84, `💰 +${data.gold} or  (total : ${run.gold})`, { fontSize: '18px', color: '#ffcc55' })
+        .setOrigin(0.5);
+    }
+    if (data?.seal) {
+      this.add
+        .text(cx, height * 0.25 + 112, '🎖 Sceau de maître obtenu !', { fontSize: '18px', color: '#ffee88' })
+        .setOrigin(0.5);
+    }
 
     const boons = drawBoons(2);
     boons.forEach((boon, i) => {

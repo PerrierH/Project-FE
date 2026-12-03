@@ -27,6 +27,8 @@ function makeEnemy(t: EnemyTemplate, boost: number, x: number, y: number, name?:
     name: name ?? t.name,
     team: 'enemy',
     klass: CLASSES[t.klassKey],
+    level: 1 + boost,
+    xp: 0,
     stats: {
       hp: t.stats.hp + boost * 2,
       str: t.stats.str + Math.ceil(boost / 2),

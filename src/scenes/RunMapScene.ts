@@ -1,24 +1,30 @@
 import Phaser from 'phaser';
-import type { RunNode, RunState } from '../run/run';
+import type { RosterUnit, RunNode, RunState } from '../run/run';
 import {
   applyRest,
+  canPromote,
   clearRun,
   loadRun,
   nodeById,
+  promote,
   reachableNodes,
+  rosterClass,
   rosterToUnits,
   saveRun,
 } from '../run/run';
 import { generateEnemies } from '../data/encounters';
 import { BOSS_MAP_ID, mapById, randomBattleMapId } from '../data/maps';
 import { characterById } from '../data/characters';
-import { CLASSES } from '../data/gamedata';
+import { CLASSES, PROMOTIONS } from '../data/gamedata';
 import { ensureAnimations, makeButton, resizeToMenu } from '../ui/helpers';
 
 const NODE_ICON: Record<string, string> = {
   combat: '⚔',
   elite: '☠',
   rest: '🏕',
+  shop: '🛒',
+  event: '❓',
+  recruit: '🤝',
   boss: '👑',
 };
 
@@ -26,6 +32,9 @@ const NODE_LABEL: Record<string, string> = {
   combat: 'Combat',
   elite: 'Élite',
   rest: 'Repos',
+  shop: 'Boutique',
+  event: 'Événement',
+  recruit: 'Recrue',
   boss: 'Boss',
 };
 
@@ -62,6 +71,9 @@ export class RunMapScene extends Phaser.Scene {
     this.drawMap(width, height);
 
     makeButton(this, 110, 36, '← Menu', () => this.scene.start('title', {}), { width: 150, height: 36 });
+    this.add
+      .text(width - 20, 36, `💰 ${this.run.gold} or   🎖 ${this.run.seals}`, { fontSize: '20px', fontStyle: 'bold', color: '#ffcc55' })
+      .setOrigin(1, 0.5);
   }
 
   // ---------- Rendu du roster en bas ----------
@@ -72,11 +84,12 @@ export class RunMapScene extends Phaser.Scene {
     this.add.rectangle(0, y - 36, width, 110, 0x14141e).setOrigin(0);
     this.add.text(16, y - 28, 'Équipe :', { fontSize: '13px', color: '#8899bb' });
 
-    const alive = this.run.roster;
-    alive.forEach((r, i) => {
+    const members = this.run.roster;
+    const step = Math.min(128, (width - 100) / members.length);
+    members.forEach((r, i) => {
       const c = characterById(r.charId);
-      const klass = CLASSES[c.klassKey];
-      const x = 90 + i * 128;
+      const klass = rosterClass(r);
+      const x = 60 + step / 2 + i * step;
       const sprite = this.add.sprite(x, y + 16, klass.sprite).setOrigin(0.5, 1).setScale(2.2);
       if (r.dead) {
         sprite.setTint(0x444444);
@@ -84,13 +97,68 @@ export class RunMapScene extends Phaser.Scene {
       } else {
         sprite.play(`${klass.sprite}-idle`);
       }
+      const star = r.promoted ? '★' : '';
       this.add
-        .text(x, y + 22, r.dead ? `${c.name} ☠` : `${c.name}  ${r.currentHp}/${r.stats.hp} PV`, {
+        .text(x, y + 22, r.dead ? `${c.name} ☠` : `${star}${c.name} niv.${r.level}\n${r.currentHp}/${r.stats.hp} PV`, {
           fontSize: '12px',
-          color: r.dead ? '#775555' : '#ccddee',
+          color: r.dead ? '#775555' : r.promoted ? '#ffdd88' : '#ccddee',
+          align: 'center',
         })
         .setOrigin(0.5, 0);
+
+      if (canPromote(this.run, r)) {
+        const btn = this.add
+          .text(x, y + 62, '⭐ Promouvoir', { fontSize: '11px', color: '#222200', backgroundColor: '#ffdd55', padding: { x: 4, y: 2 } })
+          .setOrigin(0.5)
+          .setInteractive({ useHandCursor: true });
+        btn.on('pointerdown', () => this.askPromotion(r));
+      }
     });
+  }
+
+  private askPromotion(r: RosterUnit): void {
+    const { width, height } = this.scale;
+    const c = characterById(r.charId);
+    const to = CLASSES[PROMOTIONS[c.klassKey].to];
+    const overlay = this.add.container(0, 0).setDepth(20);
+    const block = this.add.rectangle(0, 0, width, height, 0x000000, 0.7).setOrigin(0).setInteractive();
+    const panel = this.add.rectangle(width / 2, height / 2, 520, 220, 0x1c2238).setStrokeStyle(3, 0xffdd88);
+    const text = this.add
+      .text(
+        width / 2,
+        height / 2 - 60,
+        `Utiliser un Sceau de maître sur ${c.name} ?\n${rosterClass(r).name} → ${to.name}\nBonus de stats, arme améliorée, niveau remis à 1.`,
+        { fontSize: '16px', color: '#e8ecff', align: 'center' },
+      )
+      .setOrigin(0.5);
+    overlay.add([block, panel, text]);
+    const yes = makeButton(this, width / 2 - 110, height / 2 + 60, 'Promouvoir', () => {
+      const message = promote(this.run, r);
+      saveRun(this.run);
+      overlay.destroy();
+      yes.destroy();
+      no.destroy();
+      this.showPromotionResult(message);
+    }, { width: 190, height: 42, fontSize: '16px' });
+    const no = makeButton(this, width / 2 + 110, height / 2 + 60, 'Annuler', () => {
+      overlay.destroy();
+      yes.destroy();
+      no.destroy();
+    }, { width: 190, height: 42, fontSize: '16px' });
+    yes.setDepth(21);
+    no.setDepth(21);
+  }
+
+  private showPromotionResult(message: string): void {
+    const { width, height } = this.scale;
+    const overlay = this.add.container(0, 0).setDepth(20);
+    const block = this.add.rectangle(0, 0, width, height, 0x000000, 0.7).setOrigin(0).setInteractive();
+    const text = this.add
+      .text(width / 2, height / 2 - 20, `⭐ ${message}`, { fontSize: '20px', color: '#ffdd88', align: 'center', wordWrap: { width: 520 } })
+      .setOrigin(0.5);
+    overlay.add([block, text]);
+    block.on('pointerdown', () => this.scene.restart());
+    this.add.text(width / 2, height / 2 + 50, '(clic pour continuer)', { fontSize: '14px', color: '#9db8d8' }).setOrigin(0.5).setDepth(21);
   }
 
   // ---------- Rendu de la carte ----------
@@ -155,6 +223,12 @@ export class RunMapScene extends Phaser.Scene {
       return;
     }
 
+    if (node.type === 'shop' || node.type === 'event' || node.type === 'recruit') {
+      saveRun(this.run);
+      this.scene.start(node.type);
+      return;
+    }
+
     this.run.pendingNodeId = node.id;
     saveRun(this.run);
     this.launchBattle(node);
@@ -171,6 +245,6 @@ export class RunMapScene extends Phaser.Scene {
       return;
     }
     const enemies = generateEnemies(node.type, node.floor, mapDef);
-    this.scene.start('battle', { players, enemies, nodeType: node.type, mapId });
+    this.scene.start('battle', { players, enemies, nodeType: node.type, mapId, floor: node.floor });
   }
 }
