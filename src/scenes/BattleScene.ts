@@ -1,0 +1,719 @@
+import Phaser from 'phaser';
+import type { Item, Unit } from '../core/types';
+import type { GameMap } from '../core/grid';
+import { attackRange, manhattan, movementRange, pathTo, terrainAt } from '../core/grid';
+import { forecast, resolveCombat } from '../core/combat';
+import { decideAction } from '../core/ai';
+import { createMap, mapById } from '../data/maps';
+import type { MapDef } from '../data/maps';
+import { ensureAnimations, preloadAssets } from '../ui/helpers';
+import type { NodeType } from '../run/run';
+import { applyBattleOutcome, clearRun, loadProfile, loadRun, saveProfile, saveRun } from '../run/run';
+
+export const TILE = 48;
+const UI_HEIGHT = 120;
+
+export interface BattleSetup {
+  players: Unit[];
+  enemies: Unit[];
+  nodeType: NodeType;
+  mapId: string;
+}
+
+type Phase =
+  | { kind: 'idle' }
+  | { kind: 'unitSelected'; unit: Unit; moveTiles: Map<string, number>; attackTiles: Set<string> }
+  | { kind: 'menu'; unit: Unit; origin: { x: number; y: number }; targets: Unit[] }
+  | { kind: 'itemSelect'; unit: Unit; origin: { x: number; y: number }; targets: Unit[] }
+  | { kind: 'targetSelect'; unit: Unit; origin: { x: number; y: number }; targets: Unit[] }
+  | { kind: 'busy' }
+  | { kind: 'enemyTurn' }
+  | { kind: 'gameOver'; victory: boolean };
+
+export class BattleScene extends Phaser.Scene {
+  private map!: GameMap;
+  private units: Unit[] = [];
+  private phase: Phase = { kind: 'idle' };
+  private turn = 1;
+
+  private tileLayer!: Phaser.GameObjects.Graphics;
+  private highlightLayer!: Phaser.GameObjects.Graphics;
+  private unitSprites = new Map<string, Phaser.GameObjects.Container>();
+  private infoText!: Phaser.GameObjects.Text;
+  private forecastText!: Phaser.GameObjects.Text;
+  private logText!: Phaser.GameObjects.Text;
+  private logLines: string[] = [];
+  private turnText!: Phaser.GameObjects.Text;
+  private banner!: Phaser.GameObjects.Text;
+  private menu: Phaser.GameObjects.Container | null = null;
+  private nodeType: NodeType = 'combat';
+  private mapDef!: MapDef;
+
+  constructor() {
+    super('battle');
+  }
+
+  preload(): void {
+    preloadAssets(this);
+  }
+
+  create(data: BattleSetup): void {
+    ensureAnimations(this);
+
+    this.mapDef = mapById(data.mapId);
+    this.map = createMap(this.mapDef);
+    // Adapte le canvas aux dimensions de la carte.
+    this.scale.resize(this.map.width * TILE, this.map.height * TILE + UI_HEIGHT);
+    this.units = [...data.players, ...data.enemies];
+    this.nodeType = data.nodeType;
+    this.phase = { kind: 'idle' };
+    this.turn = 1;
+    this.menu = null;
+    this.unitSprites.clear();
+
+    this.tileLayer = this.add.graphics();
+    this.drawMap();
+    this.highlightLayer = this.add.graphics();
+
+    for (const unit of this.units) this.createUnitSprite(unit);
+
+    this.createUi();
+    this.setupInput();
+    this.showBanner(`Tour ${this.turn} — Phase joueur`, 0x4da6ff);
+  }
+
+  // ---------- Rendu ----------
+
+  private drawMap(): void {
+    // Image de la carte à l'échelle ×3 (16px GBA → 48px par case).
+    this.add.image(0, 0, this.mapDef.image).setOrigin(0).setScale(TILE / 16).setDepth(-1);
+    // Quadrillage discret pour lire les cases.
+    this.tileLayer.clear();
+    this.tileLayer.lineStyle(1, 0x000000, 0.12);
+    for (let x = 0; x <= this.map.width; x++) {
+      this.tileLayer.lineBetween(x * TILE, 0, x * TILE, this.map.height * TILE);
+    }
+    for (let y = 0; y <= this.map.height; y++) {
+      this.tileLayer.lineBetween(0, y * TILE, this.map.width * TILE, y * TILE);
+    }
+  }
+
+  private createUnitSprite(unit: Unit): void {
+    const container = this.add.container(0, 0);
+    // Ombre colorée aux pieds pour identifier l'équipe d'un coup d'œil.
+    const teamMark = this.add
+      .ellipse(0, TILE * 0.36, TILE * 0.72, TILE * 0.26, unit.team === 'player' ? 0x3366ee : 0xdd2222, 0.55)
+      .setStrokeStyle(1.5, unit.team === 'player' ? 0x99bbff : 0xff9999, 0.9);
+    // Sprite GBA ×3, pieds alignés sur le bas de la case (les montés dépassent vers le haut).
+    const variant = unit.team === 'enemy' ? `${unit.klass.sprite}-enemy` : unit.klass.sprite;
+    const sprite = this.add
+      .sprite(0, TILE * 0.46, variant)
+      .setOrigin(0.5, 1)
+      .setScale(3);
+    sprite.play(`${variant}-idle`);
+    if (unit.team === 'enemy') sprite.setFlipX(true);
+    const hpBg = this.add.rectangle(0, TILE * 0.44, TILE * 0.7, 5, 0x222222);
+    const hpBar = this.add
+      .rectangle(-TILE * 0.35, TILE * 0.44, TILE * 0.7, 5, 0x44ee66)
+      .setOrigin(0, 0.5);
+    hpBar.setName('hp');
+    container.add([teamMark, sprite, hpBg, hpBar]);
+    this.unitSprites.set(unit.id, container);
+    this.syncUnitSprite(unit);
+  }
+
+  private syncUnitSprite(unit: Unit): void {
+    const sprite = this.unitSprites.get(unit.id);
+    if (!sprite) return;
+    if (unit.currentHp <= 0) {
+      sprite.destroy();
+      this.unitSprites.delete(unit.id);
+      return;
+    }
+    sprite.setPosition(unit.x * TILE + TILE / 2, unit.y * TILE + TILE / 2);
+    const hpBar = sprite.getByName('hp') as Phaser.GameObjects.Rectangle;
+    const ratio = unit.currentHp / unit.stats.hp;
+    hpBar.setScale(ratio, 1);
+    hpBar.fillColor = ratio > 0.5 ? 0x44ee66 : ratio > 0.25 ? 0xeecc44 : 0xee4444;
+    sprite.setAlpha(unit.hasActed && unit.team === 'player' ? 0.45 : 1);
+  }
+
+  private drawHighlights(): void {
+    this.highlightLayer.clear();
+    if (this.phase.kind === 'unitSelected') {
+      for (const key of this.phase.attackTiles) {
+        const [x, y] = key.split(',').map(Number);
+        this.highlightLayer.fillStyle(0xff3333, 0.35);
+        this.highlightLayer.fillRect(x * TILE, y * TILE, TILE, TILE);
+      }
+      for (const key of this.phase.moveTiles.keys()) {
+        const [x, y] = key.split(',').map(Number);
+        this.highlightLayer.fillStyle(0x3388ff, 0.45);
+        this.highlightLayer.fillRect(x * TILE, y * TILE, TILE, TILE);
+      }
+    } else if (this.phase.kind === 'targetSelect') {
+      for (const target of this.phase.targets) {
+        this.highlightLayer.lineStyle(3, 0xff2222, 1);
+        this.highlightLayer.strokeRect(target.x * TILE + 2, target.y * TILE + 2, TILE - 4, TILE - 4);
+      }
+    }
+  }
+
+  private createUi(): void {
+    const uiY = this.map.height * TILE;
+    this.add.rectangle(0, uiY, this.map.width * TILE, UI_HEIGHT, 0x14141e).setOrigin(0);
+    this.turnText = this.add.text(12, uiY + 8, '', { fontSize: '14px', color: '#88aaff' });
+    this.infoText = this.add.text(12, uiY + 30, '', { fontSize: '13px', color: '#ffffff', lineSpacing: 4 });
+    this.forecastText = this.add
+      .text(380, uiY + 30, '', { fontSize: '13px', color: '#ffdd88', lineSpacing: 4 })
+      .setWordWrapWidth(this.map.width * TILE - 392);
+    this.logText = this.add.text(380, uiY + 8, '', { fontSize: '12px', color: '#9db8d8', lineSpacing: 2 });
+    this.logLines = [];
+    this.add.text(12, uiY + UI_HEIGHT - 20, 'Clic droit : annuler  ·  survolez un ennemi encadré pour la prévision', {
+      fontSize: '11px',
+      color: '#667088',
+    });
+    this.banner = this.add
+      .text(this.map.width * TILE * 0.5, this.map.height * TILE * 0.5, '', {
+        fontSize: '32px',
+        fontStyle: 'bold',
+        color: '#ffffff',
+        backgroundColor: '#000000aa',
+        padding: { x: 24, y: 12 },
+      })
+      .setOrigin(0.5)
+      .setDepth(10)
+      .setVisible(false);
+    this.updateTurnText();
+  }
+
+  private updateTurnText(): void {
+    const remaining = this.units.filter((u) => u.team === 'player' && u.currentHp > 0 && !u.hasActed).length;
+    this.turnText.setText(`Tour ${this.turn} — à jouer : ${remaining}`);
+  }
+
+  private showBanner(message: string, _tint: number, onDone?: () => void): void {
+    this.banner.setText(message).setVisible(true).setAlpha(0);
+    this.tweens.add({
+      targets: this.banner,
+      alpha: 1,
+      duration: 250,
+      yoyo: true,
+      hold: 700,
+      onComplete: () => {
+        this.banner.setVisible(false);
+        onDone?.();
+      },
+    });
+  }
+
+  // ---------- Entrées ----------
+
+  private setupInput(): void {
+    this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      const x = Math.floor(pointer.worldX / TILE);
+      const y = Math.floor(pointer.worldY / TILE);
+      if (pointer.rightButtonDown()) {
+        this.cancel();
+        return;
+      }
+      if (x < 0 || y < 0 || x >= this.map.width || y >= this.map.height) return;
+      this.handleClick(x, y);
+    });
+
+    this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => {
+      const x = Math.floor(pointer.worldX / TILE);
+      const y = Math.floor(pointer.worldY / TILE);
+      this.handleHover(x, y);
+    });
+
+    this.input.mouse?.disableContextMenu();
+  }
+
+  private cancel(): void {
+    if (this.phase.kind === 'unitSelected') {
+      this.phase = { kind: 'idle' };
+      this.drawHighlights();
+    } else if (this.phase.kind === 'menu') {
+      this.cancelMove();
+    } else if (this.phase.kind === 'itemSelect' || this.phase.kind === 'targetSelect') {
+      // Retour au menu d'action.
+      const { unit, origin, targets } = this.phase;
+      this.forecastText.setText('');
+      this.logText.setVisible(true);
+      this.openActionMenu(unit, origin, targets);
+    }
+  }
+
+  /** Annule le déplacement : l'unité revient à sa case d'origine, re-sélectionnée. */
+  private cancelMove(): void {
+    if (this.phase.kind !== 'menu') return;
+    const { unit, origin } = this.phase;
+    this.closeMenu();
+    unit.x = origin.x;
+    unit.y = origin.y;
+    this.syncUnitSprite(unit);
+    this.phase = { kind: 'idle' };
+    this.trySelectUnit(unit.x, unit.y);
+  }
+
+  private handleHover(x: number, y: number): void {
+    if (x < 0 || y < 0 || x >= this.map.width || y >= this.map.height) {
+      this.infoText.setText('');
+      return;
+    }
+    const unit = this.unitAt(x, y);
+    const t = terrainAt(this.map, x, y);
+    const lines = [`${t.name}  (évit. +${t.avoidBonus}, déf. +${t.defBonus})`];
+    if (unit) {
+      lines.unshift(
+        `${unit.name} — ${unit.klass.name}  PV ${unit.currentHp}/${unit.stats.hp}`,
+        `${unit.weapon.name}  For ${unit.stats.str}  Comp ${unit.stats.skl}  Vit ${unit.stats.spd}  Déf ${unit.stats.def}` +
+          (unit.items.length > 0 ? `  ·  ${unit.items.map((i) => `${i.name} (${i.uses})`).join(', ')}` : ''),
+      );
+    }
+    this.infoText.setText(lines.join('\n'));
+
+    // Prévision de combat pendant la sélection de cible.
+    if (this.phase.kind === 'targetSelect' && unit && this.phase.targets.includes(unit)) {
+      const me = this.phase.unit;
+      const f = forecast(this.map, me, unit);
+      const counter = f.canCounter ? forecast(this.map, unit, me) : null;
+      const defAfter = Math.max(0, unit.currentHp - f.damage * (f.doubles ? 2 : 1));
+      const atkAfter = counter
+        ? Math.max(0, me.currentHp - counter.damage * (counter.doubles ? 2 : 1))
+        : me.currentHp;
+      this.logText.setVisible(false);
+      this.forecastText.setText(
+        [
+          `⚔ ${me.name} attaque ${unit.name}`,
+          `Dégâts ${f.damage}${f.doubles ? ' ×2' : ''}  Préc. ${f.hit}%  Crit. ${f.crit}%`,
+          counter
+            ? `Riposte : ${counter.damage}${counter.doubles ? ' ×2' : ''} dégâts à ${counter.hit}%`
+            : 'Pas de riposte possible',
+          `PV : ${unit.name} ${unit.currentHp}→${defAfter}  ·  ${me.name} ${me.currentHp}→${atkAfter}`,
+        ].join('\n'),
+      );
+    } else if (this.phase.kind !== 'targetSelect') {
+      this.forecastText.setText('');
+      this.logText.setVisible(true);
+    }
+  }
+
+  private handleClick(x: number, y: number): void {
+    switch (this.phase.kind) {
+      case 'idle':
+        this.trySelectUnit(x, y);
+        break;
+      case 'unitSelected':
+        this.tryMoveOrAttackFrom(x, y);
+        break;
+      case 'targetSelect':
+        this.tryAttackTarget(x, y);
+        break;
+      case 'menu':
+      case 'itemSelect':
+        // Les clics passent par les boutons du menu.
+        break;
+      default:
+        break;
+    }
+  }
+
+  private trySelectUnit(x: number, y: number): void {
+    const unit = this.unitAt(x, y);
+    if (!unit || unit.team !== 'player' || unit.hasActed || unit.currentHp <= 0) return;
+    const moveTiles = movementRange(this.map, unit, this.units);
+    moveTiles.set(`${unit.x},${unit.y}`, 0);
+    const attackTiles = attackRange(this.map, unit, moveTiles.keys());
+    this.phase = { kind: 'unitSelected', unit, moveTiles, attackTiles };
+    this.drawHighlights();
+  }
+
+  private tryMoveOrAttackFrom(x: number, y: number): void {
+    if (this.phase.kind !== 'unitSelected') return;
+    const { unit, moveTiles } = this.phase;
+    const key = `${x},${y}`;
+
+    const clicked = this.unitAt(x, y);
+    if (clicked && clicked.team === 'player' && clicked !== unit && !clicked.hasActed) {
+      // Re-sélection d'une autre unité.
+      this.phase = { kind: 'idle' };
+      this.trySelectUnit(x, y);
+      return;
+    }
+
+    if (!moveTiles.has(key)) {
+      this.cancel();
+      return;
+    }
+
+    const origin = { x: unit.x, y: unit.y };
+    const path = pathTo(this.map, unit, this.units, x, y);
+    this.phase = { kind: 'busy' };
+    this.highlightLayer.clear();
+    this.animateMove(unit, path, () => {
+      unit.x = x;
+      unit.y = y;
+      this.syncUnitSprite(unit);
+      const targets = this.enemiesInWeaponRange(unit);
+      this.openActionMenu(unit, origin, targets);
+    });
+  }
+
+  private tryAttackTarget(x: number, y: number): void {
+    if (this.phase.kind !== 'targetSelect') return;
+    const { unit, targets } = this.phase;
+    const clicked = this.unitAt(x, y);
+    if (clicked && targets.includes(clicked)) {
+      this.phase = { kind: 'busy' };
+      this.highlightLayer.clear();
+      this.forecastText.setText('');
+      this.logText.setVisible(true);
+      this.playCombat(unit, clicked, () => this.finishAction(unit));
+    }
+    // Clic ailleurs : on reste en sélection de cible (clic droit pour revenir au menu).
+  }
+
+  // ---------- Menu d'action ----------
+
+  private closeMenu(): void {
+    this.menu?.destroy();
+    this.menu = null;
+  }
+
+  private buildMenu(
+    unit: Unit,
+    entries: Array<{ label: string; onClick: () => void }>,
+  ): void {
+    this.closeMenu();
+    const WIDTH = 150;
+    const ROW = 28;
+    const height = entries.length * ROW + 8;
+
+    let px = (unit.x + 1) * TILE + 8;
+    if (px + WIDTH > this.map.width * TILE - 4) px = unit.x * TILE - WIDTH - 8;
+    let py = unit.y * TILE - 8;
+    py = Math.max(4, Math.min(py, this.map.height * TILE - height - 4));
+
+    this.menu = this.add.container(px, py).setDepth(20);
+    const bg = this.add
+      .rectangle(0, 0, WIDTH, height, 0x1c2238, 0.96)
+      .setOrigin(0)
+      .setStrokeStyle(2, 0x5a6ea0);
+    this.menu.add(bg);
+
+    entries.forEach((entry, i) => {
+      const row = this.add
+        .rectangle(4, 4 + i * ROW, WIDTH - 8, ROW - 2, 0x1c2238, 0)
+        .setOrigin(0)
+        .setInteractive({ useHandCursor: true });
+      const label = this.add.text(14, 4 + i * ROW + 5, entry.label, { fontSize: '14px', color: '#e8ecff' });
+      row.on('pointerover', () => row.setFillStyle(0x3a4a7a, 1));
+      row.on('pointerout', () => row.setFillStyle(0x1c2238, 0));
+      row.on(
+        'pointerdown',
+        (pointer: Phaser.Input.Pointer, _x: number, _y: number, event: Phaser.Types.Input.EventData) => {
+          // Empêche le clic d'atteindre la carte sous le menu.
+          event.stopPropagation();
+          if (pointer.rightButtonDown()) return;
+          entry.onClick();
+        },
+      );
+      this.menu!.add([row, label]);
+    });
+  }
+
+  private openActionMenu(unit: Unit, origin: { x: number; y: number }, targets: Unit[]): void {
+    this.phase = { kind: 'menu', unit, origin, targets };
+    this.highlightLayer.clear();
+    this.drawHighlights();
+
+    const entries: Array<{ label: string; onClick: () => void }> = [];
+    if (targets.length > 0) {
+      entries.push({
+        label: '⚔ Attaquer',
+        onClick: () => {
+          this.closeMenu();
+          this.phase = { kind: 'targetSelect', unit, origin, targets };
+          this.drawHighlights();
+        },
+      });
+    }
+    if (unit.items.some((i) => i.uses > 0)) {
+      entries.push({
+        label: '🎒 Objet',
+        onClick: () => this.openItemMenu(unit, origin, targets),
+      });
+    }
+    entries.push({
+      label: '⏳ Attendre',
+      onClick: () => {
+        this.closeMenu();
+        this.finishAction(unit);
+      },
+    });
+    entries.push({ label: '✖ Annuler', onClick: () => this.cancelMove() });
+
+    this.buildMenu(unit, entries);
+  }
+
+  private openItemMenu(unit: Unit, origin: { x: number; y: number }, targets: Unit[]): void {
+    this.phase = { kind: 'itemSelect', unit, origin, targets };
+    const entries = unit.items
+      .filter((item) => item.uses > 0)
+      .map((item) => ({
+        label: `${item.name} (${item.uses})`,
+        onClick: () => this.useItem(unit, item),
+      }));
+    entries.push({ label: '← Retour', onClick: () => this.openActionMenu(unit, origin, targets) });
+    this.buildMenu(unit, entries);
+  }
+
+  private useItem(unit: Unit, item: Item): void {
+    this.closeMenu();
+    const healed = Math.min(item.heals, unit.stats.hp - unit.currentHp);
+    unit.currentHp += healed;
+    item.uses--;
+    if (item.uses <= 0) unit.items = unit.items.filter((i) => i !== item);
+    this.addLog(`${unit.name} utilise ${item.name} : +${healed} PV`);
+    this.showHealNumber(unit, healed);
+    this.syncUnitSprite(unit);
+    this.finishAction(unit);
+  }
+
+  private showHealNumber(unit: Unit, amount: number): void {
+    const text = this.add
+      .text(unit.x * TILE + TILE / 2, unit.y * TILE, `+${amount}`, {
+        fontSize: '18px',
+        fontStyle: 'bold',
+        color: '#55ff88',
+        stroke: '#000000',
+        strokeThickness: 3,
+      })
+      .setOrigin(0.5)
+      .setDepth(5);
+    this.tweens.add({ targets: text, y: text.y - 24, alpha: 0, duration: 700, onComplete: () => text.destroy() });
+  }
+
+  private finishAction(unit: Unit): void {
+    this.closeMenu();
+    unit.hasActed = true;
+    this.syncUnitSprite(unit);
+    this.highlightLayer.clear();
+    this.phase = { kind: 'idle' };
+    this.updateTurnText();
+
+    if (this.checkGameEnd()) return;
+
+    const remaining = this.units.filter((u) => u.team === 'player' && u.currentHp > 0 && !u.hasActed);
+    if (remaining.length === 0) this.startEnemyTurn();
+  }
+
+  // ---------- Combat ----------
+
+  private addLog(line: string): void {
+    this.logLines.push(line);
+    this.logLines = this.logLines.slice(-5);
+    this.logText.setText(this.logLines.join('\n'));
+  }
+
+  private playCombat(attacker: Unit, defender: Unit, onDone: () => void): void {
+    const strikes = resolveCombat(this.map, attacker, defender);
+    let i = 0;
+    const playNext = (): void => {
+      if (i >= strikes.length) {
+        this.syncUnitSprite(attacker);
+        this.syncUnitSprite(defender);
+        onDone();
+        return;
+      }
+      const strike = strikes[i++];
+      const atkSprite = this.unitSprites.get(strike.attacker.id);
+      const defSprite = this.unitSprites.get(strike.defender.id);
+      if (!atkSprite || !defSprite) {
+        playNext();
+        return;
+      }
+      const dx = (strike.defender.x - strike.attacker.x) * 10;
+      const dy = (strike.defender.y - strike.attacker.y) * 10;
+      this.tweens.add({
+        targets: atkSprite,
+        x: atkSprite.x + dx,
+        y: atkSprite.y + dy,
+        duration: 110,
+        yoyo: true,
+        onComplete: () => {
+          this.showDamageNumber(strike.defender, strike.hit ? strike.damage : null, strike.crit);
+          this.addLog(
+            `${strike.attacker.name} → ${strike.defender.name} : ` +
+              (strike.hit ? `${strike.damage} dégâts${strike.crit ? ' CRIT !' : ''}` : 'raté') +
+              (strike.lethal ? ' ☠ vaincu' : ''),
+          );
+          if (strike.hit) {
+            // Flash du défenseur pour bien voir qui encaisse.
+            this.tweens.add({ targets: defSprite, alpha: 0.15, duration: 70, yoyo: true, repeat: 1 });
+            if (strike.crit) this.cameras.main.shake(140, 0.006);
+          }
+          this.syncUnitSprite(strike.defender);
+          this.time.delayedCall(480, playNext);
+        },
+      });
+    };
+    playNext();
+  }
+
+  private showDamageNumber(unit: Unit, damage: number | null, crit: boolean): void {
+    const text = this.add
+      .text(unit.x * TILE + TILE / 2, unit.y * TILE, damage === null ? 'Raté !' : crit ? `${damage} CRIT!` : `${damage}`, {
+        fontSize: crit ? '22px' : '18px',
+        fontStyle: 'bold',
+        color: damage === null ? '#cccccc' : crit ? '#ffee44' : '#ff5555',
+        stroke: '#000000',
+        strokeThickness: 3,
+      })
+      .setOrigin(0.5)
+      .setDepth(5);
+    this.tweens.add({ targets: text, y: text.y - 24, alpha: 0, duration: 650, onComplete: () => text.destroy() });
+  }
+
+  private animateMove(unit: Unit, path: Array<{ x: number; y: number }>, onDone: () => void): void {
+    const sprite = this.unitSprites.get(unit.id);
+    if (!sprite || path.length <= 1) {
+      onDone();
+      return;
+    }
+    const points = path.slice(1).map((p) => ({ x: p.x * TILE + TILE / 2, y: p.y * TILE + TILE / 2 }));
+    let i = 0;
+    const step = (): void => {
+      if (i >= points.length) {
+        onDone();
+        return;
+      }
+      const p = points[i++];
+      this.tweens.add({ targets: sprite, x: p.x, y: p.y, duration: 90, onComplete: step });
+    };
+    step();
+  }
+
+  // ---------- Tour ennemi ----------
+
+  private startEnemyTurn(): void {
+    this.phase = { kind: 'enemyTurn' };
+    this.showBanner(`Tour ${this.turn} — Phase ennemie`, 0xcc2222, () => {
+      const enemies = this.units.filter((u) => u.team === 'enemy' && u.currentHp > 0);
+      this.runEnemyActions(enemies, 0);
+    });
+  }
+
+  private runEnemyActions(enemies: Unit[], index: number): void {
+    if (this.checkGameEnd()) return;
+    if (index >= enemies.length) {
+      this.endEnemyTurn();
+      return;
+    }
+    const enemy = enemies[index];
+    if (enemy.currentHp <= 0) {
+      this.runEnemyActions(enemies, index + 1);
+      return;
+    }
+    const decision = decideAction(this.map, enemy, this.units);
+    const path = pathTo(this.map, enemy, this.units, decision.moveTo.x, decision.moveTo.y);
+    this.animateMove(enemy, path, () => {
+      enemy.x = decision.moveTo.x;
+      enemy.y = decision.moveTo.y;
+      this.syncUnitSprite(enemy);
+      if (decision.target && decision.target.currentHp > 0) {
+        this.playCombat(enemy, decision.target, () => {
+          this.time.delayedCall(200, () => this.runEnemyActions(enemies, index + 1));
+        });
+      } else {
+        this.time.delayedCall(120, () => this.runEnemyActions(enemies, index + 1));
+      }
+    });
+  }
+
+  private endEnemyTurn(): void {
+    if (this.checkGameEnd()) return;
+    this.turn++;
+    for (const u of this.units) u.hasActed = false;
+    for (const u of this.units) this.syncUnitSprite(u);
+    this.phase = { kind: 'idle' };
+    this.updateTurnText();
+    this.showBanner(`Tour ${this.turn} — Phase joueur`, 0x4da6ff);
+  }
+
+  // ---------- Fin de partie ----------
+
+  private checkGameEnd(): boolean {
+    const lordDead = this.units.some((u) => u.isLord && u.currentHp <= 0);
+    const playersAlive = this.units.some((u) => u.team === 'player' && u.currentHp > 0);
+    const enemiesAlive = this.units.some((u) => u.team === 'enemy' && u.currentHp > 0);
+
+    if (lordDead || !playersAlive) {
+      this.gameOver(false);
+      return true;
+    }
+    if (!enemiesAlive) {
+      this.gameOver(true);
+      return true;
+    }
+    return false;
+  }
+
+  private gameOver(victory: boolean): void {
+    this.phase = { kind: 'gameOver', victory };
+    const run = loadRun();
+
+    if (victory && run) {
+      applyBattleOutcome(run, this.units.filter((u) => u.team === 'player'));
+      run.pendingNodeId = null;
+      const profile = loadProfile();
+      profile.battlesWon++;
+
+      if (this.nodeType === 'boss') {
+        profile.runsWon++;
+        saveProfile(profile);
+        clearRun();
+        this.endBanner('🏆 RUN TERMINÉE !', () =>
+          this.scene.start('title', { message: '🏆 Run victorieuse ! Le chef de guerre est tombé !' }),
+        );
+        return;
+      }
+
+      saveProfile(profile);
+      saveRun(run);
+      this.endBanner('🏆 VICTOIRE !', () => this.scene.start('reward'));
+      return;
+    }
+
+    // Défaite : la run s'arrête là (permadeath).
+    clearRun();
+    this.endBanner('💀 DÉFAITE…', () =>
+      this.scene.start('title', { message: '💀 La run s\'arrête ici. L\'équipe est perdue…' }),
+    );
+  }
+
+  private endBanner(text: string, onClick: () => void): void {
+    this.banner
+      .setText(`${text}\n(clic pour continuer)`)
+      .setVisible(true)
+      .setAlpha(1)
+      .setAlign('center');
+    this.input.once('pointerdown', onClick);
+  }
+
+  // ---------- Utilitaires ----------
+
+  private unitAt(x: number, y: number): Unit | undefined {
+    return this.units.find((u) => u.currentHp > 0 && u.x === x && u.y === y);
+  }
+
+  private enemiesInWeaponRange(unit: Unit): Unit[] {
+    return this.units.filter((u) => {
+      if (u.team === unit.team || u.currentHp <= 0) return false;
+      const d = manhattan(unit, u);
+      return d >= unit.weapon.minRange && d <= unit.weapon.maxRange;
+    });
+  }
+}
