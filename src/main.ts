@@ -1,23 +1,28 @@
-import Phaser from 'phaser';
-import { BattleScene, TILE } from './scenes/BattleScene';
-import { TitleScene } from './scenes/TitleScene';
-import { RosterScene } from './scenes/RosterScene';
-import { RunMapScene } from './scenes/RunMapScene';
-import { RewardScene } from './scenes/RewardScene';
-import { ShopScene } from './scenes/ShopScene';
-import { EventScene } from './scenes/EventScene';
-import { RecruitScene } from './scenes/RecruitScene';
+import { initializeAccount } from './account/account';
+import './account/account.css';
 
-const MAP_WIDTH = 15;
-const MAP_HEIGHT = 13;
-const UI_HEIGHT = 120;
+let game: import('phaser').Game | undefined;
+let blocked = false;
 
-new Phaser.Game({
-  type: Phaser.AUTO,
-  parent: 'game',
-  width: MAP_WIDTH * TILE,
-  height: MAP_HEIGHT * TILE + UI_HEIGHT,
-  backgroundColor: '#1a1a2e',
-  pixelArt: true,
-  scene: [TitleScene, RosterScene, RunMapScene, BattleScene, RewardScene, ShopScene, EventScene, RecruitScene],
+async function main(): Promise<void> {
+  await initializeAccount((pause) => {
+    blocked = pause;
+    if (game) {
+      if (pause) game.pause();
+      else game.resume();
+    }
+    const container = document.getElementById('game');
+    if (container) container.inert = pause;
+  });
+  const { startGame } = await import('./game');
+  game = startGame();
+  if (blocked) game.pause();
+}
+
+void main().catch((error: unknown) => {
+  console.error('Game initialization failed:', error);
+  const message = document.createElement('p');
+  message.setAttribute('role', 'alert');
+  message.textContent = `Démarrage impossible : ${error instanceof Error ? error.message : String(error)}. Rechargez la page pour réessayer.`;
+  document.body.append(message);
 });

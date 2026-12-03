@@ -63,7 +63,7 @@ export class TitleScene extends Phaser.Scene {
     makeButton(this, cx, y, '⚔ Nouvelle run', () => this.scene.start('roster'), { width: 300 });
 
     this.add
-      .text(cx, this.scale.height - 40, 'Sauvegarde locale (navigateur) — architecture prête pour comptes en ligne', {
+      .text(cx, this.scale.height - 40, 'Sauvegarde automatique — état de synchronisation affiché en haut', {
         fontSize: '12px',
         color: '#445066',
       })

@@ -1,0 +1,27 @@
+#account-bar {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 100;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+  gap: 8px; padding: 8px; background: #101523; color: #dce5ff; font: 13px sans-serif;
+}
+#account-bar button, #account-gate button {
+  cursor: pointer; border: 1px solid #6378aa; border-radius: 4px;
+  padding: 8px 12px; color: #eef2ff; background: #29385b;
+}
+#account-bar button:disabled, #account-gate button:disabled { opacity: .5; cursor: default; }
+#account-bar [data-kind="error"], #account-bar [data-kind="conflict"] { color: #ffb1a9; }
+#account-gate {
+  position: fixed; inset: 0; z-index: 90; display: grid; place-items: center;
+  padding: 65px 16px 16px; background: #1a1a2e; color: #eef2ff; font: 16px sans-serif; overflow: auto;
+}
+#account-gate[hidden], #account-bar [hidden] { display: none; }
+#account-gate form { width: min(390px, 85vw); }
+#account-gate h1 { font-size: 30px; text-align: center; }
+#account-gate fieldset { display: grid; gap: 14px; padding: 0; border: 0; min-width: 0; }
+#account-gate label { display: grid; gap: 6px; }
+#account-gate input {
+  box-sizing: border-box; width: 100%; padding: 11px; border: 1px solid #6378aa;
+  border-radius: 4px; background: #101523; color: white; font: inherit;
+}
+#account-gate p { line-height: 1.5; color: #aabbdd; }
+#account-gate [role="alert"] { color: #ffb1a9; min-height: 24px; }
+body:has(#account-bar) #game { margin-top: 58px; }

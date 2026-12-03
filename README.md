@@ -5,10 +5,46 @@ d'un roguelike à la PokéRogue avec les mécaniques de Fire Emblem.
 
 ## Lancer le jeu
 
+Prérequis : **Node.js 22.18+** (SQLite et exécution TypeScript natifs).
+
 ```bash
 npm install
-npm run dev     # → http://localhost:5173
+npm run dev     # API + jeu → http://localhost:5173
 ```
+
+Le serveur API écoute uniquement sur `127.0.0.1:3001`. Vite relaie `/api` :
+utiliser **http://localhost:5173** pour les comptes (origine autorisée par défaut).
+`npm run dev:client` et `npm run dev:server` permettent de les lancer séparément.
+Les variables optionnelles figurent dans [.env.example](./.env.example) ; copier
+ce fichier en `.env` si nécessaire. Le build du jeu (`npm run build`) ne lance
+pas l'API ; `npm run preview` ne configure pas son proxy.
+
+## Comptes et base de données
+
+- Inscription et connexion par **e-mail + mot de passe** (12 à 128 caractères à l'inscription).
+- Mots de passe hachés avec **scrypt et sel aléatoire**, sessions opaques stockées
+  sous forme de hash en base, cookies `HttpOnly`, `SameSite=Strict`, expiration après 7 jours.
+- Profil et run, combat compris, séparés pour chaque compte dans SQLite :
+  `data/project-fe.sqlite` (créé automatiquement, exclu de Git).
+- Les scènes gardent une sauvegarde synchrone grâce à un **brouillon local par compte**,
+  envoyé en arrière-plan à l'API. La barre du haut indique explicitement les envois
+  en attente, erreurs ou conflits ; le jeu est mis en pause en cas d'erreur.
+  Le brouillon est conservé après rechargement et repris après reconnexion.
+- Les révisions empêchent d'écraser silencieusement une sauvegarde plus récente.
+  En cas de conflit, choisir explicitement serveur ou navigateur. Un seul onglet
+  peut jouer avec un même compte sur ce navigateur.
+- **Jouer en local sans compte** conserve le fonctionnement précédent. Le bouton
+  **Importer ma sauvegarde locale** copie cette progression vers le compte après
+  confirmation, sans effacer l'originale. L'éditeur de cartes reste indépendant.
+- Tests API/SQLite : `npm run test:server`. TypeScript client + serveur :
+  `npm run typecheck`.
+
+Cette première version est destinée au **développement local** : pas encore de
+vérification d'e-mail ni d'envoi de lien de réinitialisation de mot de passe.
+Avant une ouverture publique : hébergement HTTPS, `NODE_ENV=production` pour
+les cookies `Secure`, origine exacte via `APP_ORIGIN`, proxy `/api`, sauvegardes
+de la base et service d'e-mails. Ne pas exposer directement le serveur Vite.
+Pour sauvegarder la base locale, arrêter l'API puis copier le dossier `data/`.
 
 ## Contrôles
 
@@ -50,11 +86,18 @@ directement le jeu. Les liens `breakOpens` des obstacles cassables restent à co
 
 ## Sauvegarde
 
-Sauvegarde **locale** (localStorage du navigateur) : profil + run en cours,
-restaurée au rechargement de la page. Tout passe par l'interface
-[SaveStorage](./src/save/storage.ts) : pour ajouter des comptes utilisateur plus
-tard, il suffira d'implémenter la même interface côté API (backend Node +
-SQLite/Postgres) sans toucher au code du jeu.
+Profil et run en cours sont restaurés au rechargement : **localStorage en mode
+invité**, **SQLite via l'API en mode compte**, avec brouillon local persistant
+avant synchronisation. Tout passe par l'interface [SaveStorage](./src/save/storage.ts).
+
+Le combat en cours est sauvegardé automatiquement : carte et ennemis tirés au sort,
+positions, PV, objets, XP/niveaux, promotions, actions utilisées, tour/phase et terrains
+modifiés (murs brisés et passages ouverts). « Continuer la run » reprend ce combat,
+y compris le menu d'un déplacement encore annulable. Pendant une animation d'attaque,
+le résultat et l'XP sont déjà enregistrés ; les ennemis ayant agi ne rejouent pas leur
+action. Un déplacement interrompu avant l'ouverture du menu reprend à son point de
+départ. Les anciennes sauvegardes sans état de combat repartent une dernière fois
+du début du combat, puis bénéficient de la sauvegarde automatique.
 
 ## Mécaniques tactiques
 

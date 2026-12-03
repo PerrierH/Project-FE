@@ -1,9 +1,8 @@
 /**
  * Couche de persistance.
  *
- * Le jeu ne parle QUE à l'interface SaveStorage : le jour où on veut des
- * comptes utilisateur, on écrit un HttpStorage (API backend) qui implémente
- * la même interface, sans toucher au reste du code.
+ * Les scènes utilisent une interface synchrone. En mode compte, elle est
+ * alimentée au démarrage puis synchronisée via une file persistante locale.
  */
 
 export interface SaveStorage {
@@ -31,7 +30,11 @@ class BrowserLocalStorage implements SaveStorage {
   }
 }
 
-export const storage: SaveStorage = new BrowserLocalStorage();
+export let storage: SaveStorage = new BrowserLocalStorage();
+
+export function useStorage(next: SaveStorage): void {
+  storage = next;
+}
 
 export const KEYS = {
   profile: 'fe-profile-v1',
