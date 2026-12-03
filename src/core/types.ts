@@ -2,7 +2,7 @@
 
 export type Team = 'player' | 'enemy';
 
-export type WeaponType = 'sword' | 'lance' | 'axe' | 'bow';
+export type WeaponType = 'sword' | 'lance' | 'axe' | 'bow' | 'fire' | 'thunder' | 'wind' | 'staff';
 
 export interface Weapon {
   name: string;
@@ -31,6 +31,8 @@ export interface UnitClass {
   move: number;
   /** Par défaut : infanterie ('foot'). */
   moveType?: MoveType;
+  /** Résistance magique = Déf / 2 + ce bonus (les mages encaissent bien la magie). */
+  resBonus?: number;
   color: number;
   /** Lettre affichée en secours si le sprite manque. */
   glyph: string;

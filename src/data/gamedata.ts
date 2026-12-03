@@ -17,6 +17,8 @@ export const CLASSES: Record<string, UnitClass> = {
   myrmidon: { name: 'Myrmidon', move: 6, color: 0xcc88ff, glyph: 'M', sprite: 'myrmidon', frameH: 16, growths: g(70, 35, 50, 60, 15, 40) },
   soldier: { name: 'Soldier', move: 5, color: 0xdddddd, glyph: 'S', sprite: 'soldier', frameH: 16, growths: g(80, 40, 35, 30, 40, 20) },
   brigand: { name: 'Brigand', move: 5, moveType: 'brigand', color: 0xbb5544, glyph: 'B', sprite: 'brigand', frameH: 16, growths: g(85, 50, 30, 35, 20, 20) },
+  mage: { name: 'Mage', move: 5, resBonus: 5, color: 0xdd66aa, glyph: 'M', sprite: 'mage', frameH: 16, growths: g(60, 50, 45, 45, 15, 40) },
+  cleric: { name: 'Clerc', move: 5, resBonus: 5, color: 0xffffff, glyph: 'C', sprite: 'cleric', frameH: 16, growths: g(60, 30, 40, 45, 15, 50) },
   // Classes réservées aux ennemis.
   thief: { name: 'Voleur', move: 6, moveType: 'brigand', color: 0x99aa66, glyph: 'T', sprite: 'thief', frameH: 16, growths: g(65, 30, 45, 65, 15, 40) },
   hero: { name: 'Héros', move: 5, color: 0x88aacc, glyph: 'H', sprite: 'hero', frameH: 16, growths: g(80, 45, 50, 40, 35, 30) },
@@ -29,6 +31,8 @@ export const CLASSES: Record<string, UnitClass> = {
   swordmaster: { name: 'Swordmaster', move: 7, color: 0xcc88ff, glyph: 'S', sprite: 'swordmaster', frameH: 16, promoted: true, growths: g(75, 40, 55, 65, 20, 45) },
   general: { name: 'General', move: 5, moveType: 'armor', color: 0xdddddd, glyph: 'G', sprite: 'general', frameH: 32, promoted: true, growths: g(85, 45, 40, 30, 45, 25) },
   berserker: { name: 'Berserker', move: 6, moveType: 'brigand', color: 0xbb5544, glyph: 'B', sprite: 'berserker', frameH: 32, promoted: true, growths: g(90, 55, 35, 40, 25, 25) },
+  sage: { name: 'Sage', move: 6, resBonus: 7, color: 0xdd66aa, glyph: 'S', sprite: 'sage', frameH: 16, promoted: true, growths: g(70, 55, 50, 50, 20, 40) },
+  bishop: { name: 'Évêque', move: 6, resBonus: 7, color: 0xffffff, glyph: 'B', sprite: 'bishop', frameH: 16, promoted: true, growths: g(70, 40, 45, 45, 20, 50) },
 };
 
 /** Niveau minimal pour utiliser un Sceau de maître. */
@@ -48,6 +52,8 @@ export const PROMOTIONS: Record<string, PromotionDef> = {
   myrmidon: { to: 'swordmaster', bonus: g(2, 1, 2, 4, 1, 1) },
   soldier: { to: 'general', bonus: g(4, 2, 1, 0, 5, 1) },
   brigand: { to: 'berserker', bonus: g(5, 4, 1, 2, 0, 0) },
+  mage: { to: 'sage', bonus: g(3, 3, 2, 2, 1, 1) },
+  cleric: { to: 'bishop', bonus: g(3, 2, 2, 2, 1, 2) },
 };
 
 export const WEAPONS: Record<string, Weapon> = {
@@ -61,6 +67,15 @@ export const WEAPONS: Record<string, Weapon> = {
   steelAxe: { name: 'Hache d\'acier', type: 'axe', might: 11, hit: 65, crit: 0, minRange: 1, maxRange: 1 },
   steelBow: { name: 'Arc d\'acier', type: 'bow', might: 9, hit: 80, crit: 0, minRange: 2, maxRange: 2 },
   silverEdge: { name: 'Lame d\'argent', type: 'sword', might: 12, hit: 80, crit: 30, minRange: 1, maxRange: 1 },
+  // Tomes : portée 1-2, la Résistance remplace la Défense. Le bâton soigne un allié adjacent.
+  fire: { name: 'Feu', type: 'fire', might: 5, hit: 85, crit: 0, minRange: 1, maxRange: 2 },
+  thunder: { name: 'Foudre', type: 'thunder', might: 6, hit: 80, crit: 5, minRange: 1, maxRange: 2 },
+  wind: { name: 'Vent', type: 'wind', might: 4, hit: 95, crit: 0, minRange: 1, maxRange: 2 },
+  elfire: { name: 'Elfeu', type: 'fire', might: 9, hit: 80, crit: 0, minRange: 1, maxRange: 2 },
+  elthunder: { name: 'Elfoudre', type: 'thunder', might: 10, hit: 75, crit: 5, minRange: 1, maxRange: 2 },
+  elwind: { name: 'Elvent', type: 'wind', might: 8, hit: 90, crit: 0, minRange: 1, maxRange: 2 },
+  heal: { name: 'Soin', type: 'staff', might: 10, hit: 100, crit: 0, minRange: 1, maxRange: 1 },
+  mend: { name: 'Soin+', type: 'staff', might: 16, hit: 100, crit: 0, minRange: 1, maxRange: 1 },
 };
 
 /** Arme remplacée à la promotion. */
@@ -70,4 +85,8 @@ export const WEAPON_UPGRADES: Record<string, string> = {
   ironAxe: 'steelAxe',
   ironBow: 'steelBow',
   killingEdge: 'silverEdge',
+  fire: 'elfire',
+  thunder: 'elthunder',
+  wind: 'elwind',
+  heal: 'mend',
 };

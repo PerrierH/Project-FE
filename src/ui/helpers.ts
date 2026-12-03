@@ -3,7 +3,7 @@ import { CLASSES } from '../data/gamedata';
 import { MAPS } from '../data/maps';
 
 /** Classes disposant d'une feuille de marche (32×32, 4 images par direction : gauche, bas, haut). */
-export const WALK_SPRITES = new Set(['lord', 'cavalier', 'fighter', 'archer', 'myrmidon', 'soldier', 'brigand']);
+export const WALK_SPRITES = new Set(['lord', 'cavalier', 'fighter', 'archer', 'myrmidon', 'soldier', 'brigand', 'mage', 'sage', 'cleric', 'bishop']);
 
 /** Charge toutes les textures du jeu (une seule fois, depuis la scène titre). */
 export function preloadAssets(scene: Phaser.Scene): void {

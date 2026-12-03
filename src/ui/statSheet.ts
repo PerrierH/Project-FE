@@ -33,7 +33,7 @@ const ROWS: { key: keyof Stats; label: string }[] = [
   { key: 'def', label: 'Défense' },
 ];
 
-const WEAPON_TYPES: Record<string, string> = { sword: 'Épée', lance: 'Lance', axe: 'Hache', bow: 'Arc' };
+const WEAPON_TYPES: Record<string, string> = { sword: 'Épée', lance: 'Lance', axe: 'Hache', bow: 'Arc', fire: 'Feu', thunder: 'Foudre', wind: 'Vent', staff: 'Bâton' };
 
 /** Fiche de statistiques façon Fire Emblem ; un clic (ou Échap) la ferme. */
 export function showStatSheet(scene: Phaser.Scene, d: StatSheetData): void {

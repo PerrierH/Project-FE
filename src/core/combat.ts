@@ -1,16 +1,19 @@
-import type { CombatForecast, Unit, WeaponType } from './types';
+import type { CombatForecast, Unit, Weapon, WeaponType } from './types';
 import type { GameMap } from './grid';
 import { manhattan, terrainAt } from './grid';
 
 /**
- * Triangle des armes : épée > hache > lance > épée. Les arcs sont neutres.
- * Retourne +1/0/-1 pour avantage/neutre/désavantage.
+ * Triangle physique : épée > hache > lance > épée. Triangle magique : feu > vent > foudre > feu.
+ * Arcs, bâtons et magie vs physique sont neutres. Retourne +1/0/-1 pour avantage/neutre/désavantage.
  */
 export function weaponTriangle(attacker: WeaponType, defender: WeaponType): number {
   const beats: Partial<Record<WeaponType, WeaponType>> = {
     sword: 'axe',
     axe: 'lance',
     lance: 'sword',
+    fire: 'wind',
+    wind: 'thunder',
+    thunder: 'fire',
   };
   if (beats[attacker] === defender) return 1;
   if (beats[defender] === attacker) return -1;
@@ -21,6 +24,15 @@ const TRIANGLE_DMG = 1;
 const TRIANGLE_HIT = 15;
 const DOUBLE_THRESHOLD = 4;
 
+export function isMagic(weapon: Weapon): boolean {
+  return weapon.type === 'fire' || weapon.type === 'thunder' || weapon.type === 'wind';
+}
+
+/** Résistance magique d'une unité (dérivée de la Défense et de sa classe). */
+export function resistance(unit: Pick<Unit, 'klass' | 'stats'>): number {
+  return Math.floor(unit.stats.def / 2) + (unit.klass.resBonus ?? 0);
+}
+
 /** Les arcs sont efficaces contre les unités volantes : puissance de l'arme triplée. */
 export function isEffective(attacker: Unit, defender: Unit): boolean {
   return attacker.weapon.type === 'bow' && defender.klass.moveType === 'flying';
@@ -30,7 +42,13 @@ function attackMight(attacker: Unit, defender: Unit): number {
   return attacker.weapon.might * (isEffective(attacker, defender) ? 3 : 1);
 }
 
+/** PV rendus par un bâton de soin. */
+export function healAmount(healer: Unit): number {
+  return healer.weapon.might + Math.floor(healer.stats.str / 2);
+}
+
 export function canCounterAttack(defender: Unit, attacker: Unit): boolean {
+  if (defender.weapon.type === 'staff') return false;
   const dist = manhattan(defender, attacker);
   return dist >= defender.weapon.minRange && dist <= defender.weapon.maxRange;
 }
@@ -41,7 +59,9 @@ export function forecast(map: GameMap, attacker: Unit, defender: Unit): CombatFo
   const defTerrain = terrainAt(map, defender.x, defender.y);
 
   const atkPower = attacker.stats.str + attackMight(attacker, defender) + tri * TRIANGLE_DMG;
-  const damage = Math.max(0, atkPower - (defender.stats.def + defTerrain.defBonus));
+  // La magie ignore la Défense (et le terrain) : elle est réduite par la Résistance.
+  const mitigation = isMagic(attacker.weapon) ? resistance(defender) : defender.stats.def + defTerrain.defBonus;
+  const damage = Math.max(0, atkPower - mitigation);
 
   const hitRate = attacker.weapon.hit + attacker.stats.skl * 2 + attacker.stats.lck;
   const avoid = defender.stats.spd * 2 + defender.stats.lck + defTerrain.avoidBonus;

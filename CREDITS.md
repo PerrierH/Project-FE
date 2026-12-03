@@ -16,6 +16,7 @@ pour les projets Fire Emblem. Merci aux auteurs :
 | `greatlord-stand.png` | Great Lord (M) Ephraim Infantry | Topazlight |
 | `hero-stand.png` | Hero (M) Brown Shield Sword | Pikmin |
 | `wyvern-stand.png` | Wyvern Rider (M) Lance | Flasuban |
+| `mage`, `sage`, `cleric`, `bishop` (`-stand.png`, `-walk.png`) | Mage (F) {IS}, Sage (F) Vanilla {IS}, Cleric (F) Serra {IS}, Bishop (F) Serra {IS} | Intelligent Systems (rips) |
 | `paladin`, `warrior`, `sniper`, `swordmaster`, `general`, `berserker`, `thief` (`-stand.png`) | classes avancées / voleur (suffixe {IS}) | Intelligent Systems (rips) |
 
 Les variantes `*-enemy.png` sont recolorées (rouge) à partir de ces sprites.

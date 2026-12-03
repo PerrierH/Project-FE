@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import type { Item, Unit } from '../core/types';
 import type { GameMap } from '../core/grid';
 import { attackRange, inBounds, manhattan, movementRange, pathTo, terrainAt } from '../core/grid';
-import { forecast, isEffective, resolveCombat } from '../core/combat';
+import { forecast, healAmount, isEffective, resolveCombat } from '../core/combat';
 import { XP_PER_LEVEL, describeGains, grantXp, xpForFight } from '../core/leveling';
 import { decideAction } from '../core/ai';
 import { createMap, mapById } from '../data/maps';
@@ -513,6 +513,14 @@ export class BattleScene extends Phaser.Scene {
         },
       });
     }
+    if (unit.weapon.type === 'staff') {
+      for (const ally of this.units) {
+        if (ally === unit || ally.team !== unit.team || ally.currentHp <= 0 || ally.currentHp >= ally.stats.hp) continue;
+        const d = manhattan(unit, ally);
+        if (d < unit.weapon.minRange || d > unit.weapon.maxRange) continue;
+        entries.push({ label: `💚 Soigner ${ally.name}`, onClick: () => this.healAlly(unit, ally) });
+      }
+    }
     if (unit.items.some((i) => i.uses > 0)) {
       entries.push({
         label: '🎒 Objet',
@@ -637,6 +645,32 @@ export class BattleScene extends Phaser.Scene {
     this.showHealNumber(unit, healed);
     this.syncUnitSprite(unit);
     this.finishAction(unit);
+  }
+
+  private healAlly(unit: Unit, ally: Unit): void {
+    this.closeMenu();
+    const healed = Math.min(healAmount(unit), ally.stats.hp - ally.currentHp);
+    ally.currentHp += healed;
+    this.addLog(`💚 ${unit.name} soigne ${ally.name} : +${healed} PV`);
+    this.showHealNumber(ally, healed);
+    this.syncUnitSprite(ally);
+    if (unit.team !== 'player') {
+      this.finishAction(unit);
+      return;
+    }
+    const gain = Math.round(40 * relicXpMultiplier(loadRun()));
+    const ups = grantXp(unit, unit.klass.growths, gain);
+    this.floatText(unit, `+${gain} XP`, '#88ccff', 14, 14);
+    for (const up of ups) {
+      this.addLog(`✨ ${unit.name} passe niv. ${up.level} : ${describeGains(up.gains)}`);
+    }
+    this.syncUnitSprite(unit);
+    if (ups.length === 0) {
+      this.finishAction(unit);
+      return;
+    }
+    this.time.delayedCall(350, () => this.floatText(unit, `NIVEAU ${unit.level} !`, '#ffdd55', 22, -8));
+    this.time.delayedCall(1100, () => this.finishAction(unit));
   }
 
   private showHealNumber(unit: Unit, amount: number): void {
@@ -1041,6 +1075,7 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private enemiesInWeaponRange(unit: Unit): Unit[] {
+    if (unit.weapon.type === 'staff') return [];
     return this.units.filter((u) => {
       if (u.team === unit.team || u.currentHp <= 0) return false;
       const d = manhattan(unit, u);

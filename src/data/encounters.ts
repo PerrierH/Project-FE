@@ -22,6 +22,7 @@ const TEMPLATES: EnemyTemplate[] = [
   { name: 'Archer', klassKey: 'archer', weaponKey: 'ironBow', stats: { hp: 18, str: 5, skl: 6, spd: 5, def: 3, lck: 0 } },
   { name: 'Mercenaire', klassKey: 'myrmidon', weaponKey: 'killingEdge', stats: { hp: 21, str: 6, skl: 8, spd: 9, def: 3, lck: 1 } },
   { name: 'Cavalier', klassKey: 'cavalier', weaponKey: 'ironLance', stats: { hp: 22, str: 6, skl: 4, spd: 5, def: 6, lck: 0 } },
+  { name: 'Mage', klassKey: 'mage', weaponKey: 'fire', stats: { hp: 17, str: 6, skl: 5, spd: 5, def: 2, lck: 0 } },
 ];
 
 /** Ennemis plus rares, qui apparaissent à partir du 3e étage. */
@@ -29,6 +30,7 @@ const ADVANCED_TEMPLATES: EnemyTemplate[] = [
   { name: 'Voleur', klassKey: 'thief', weaponKey: 'ironSword', stats: { hp: 19, str: 4, skl: 7, spd: 10, def: 2, lck: 2 } },
   { name: 'Héros', klassKey: 'hero', weaponKey: 'steelSword', stats: { hp: 26, str: 7, skl: 7, spd: 6, def: 6, lck: 1 } },
   { name: 'Cavalier wyverne', klassKey: 'wyvern', weaponKey: 'steelLance', stats: { hp: 26, str: 8, skl: 5, spd: 6, def: 7, lck: 0 } },
+  { name: 'Mage de foudre', klassKey: 'mage', weaponKey: 'thunder', stats: { hp: 19, str: 7, skl: 6, spd: 6, def: 3, lck: 1 } },
 ];
 
 /** Unités promues (★) : une par combat d'élite. */
@@ -38,6 +40,7 @@ const ELITE_TEMPLATES: EnemyTemplate[] = [
   { name: 'Maître d\'armes', klassKey: 'swordmaster', weaponKey: 'silverEdge', stats: { hp: 27, str: 8, skl: 11, spd: 13, def: 4, lck: 3 } },
   { name: 'Tireur d\'élite', klassKey: 'sniper', weaponKey: 'steelBow', stats: { hp: 26, str: 8, skl: 10, spd: 8, def: 5, lck: 2 } },
   { name: 'Paladin', klassKey: 'paladin', weaponKey: 'steelLance', stats: { hp: 30, str: 9, skl: 7, spd: 8, def: 8, lck: 1 } },
+  { name: 'Sage', klassKey: 'sage', weaponKey: 'elwind', stats: { hp: 25, str: 10, skl: 8, spd: 8, def: 4, lck: 2 } },
 ];
 
 export interface BossDef {
