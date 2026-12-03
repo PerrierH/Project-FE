@@ -5,6 +5,9 @@ import type { NodeType } from '../run/run';
 
 let enemyId = 0;
 
+/** Réglage de difficulté (voir tools/sim.ts) : décalage de Force appliqué à tous les ennemis. */
+const STR_OFFSET = -2;
+
 interface EnemyTemplate {
   name: string;
   klassKey: keyof typeof CLASSES;
@@ -51,28 +54,28 @@ export const BOSSES: BossDef[] = [
   {
     id: 'blademaster',
     title: 'Chef de guerre',
-    template: { name: 'Chef de guerre', klassKey: 'swordmaster', weaponKey: 'silverEdge', stats: { hp: 30, str: 10, skl: 12, spd: 13, def: 6, lck: 4 } },
+    template: { name: 'Chef de guerre', klassKey: 'swordmaster', weaponKey: 'silverEdge', stats: { hp: 30, str: 9, skl: 10, spd: 11, def: 6, lck: 3 } },
     extraHp: 8,
     retinue: [0, 1, 3, 5],
   },
   {
     id: 'general',
     title: 'Général Bastion',
-    template: { name: 'Général Bastion', klassKey: 'general', weaponKey: 'steelLance', stats: { hp: 38, str: 11, skl: 6, spd: 4, def: 14, lck: 1 } },
+    template: { name: 'Général Bastion', klassKey: 'general', weaponKey: 'steelLance', stats: { hp: 38, str: 11, skl: 6, spd: 4, def: 12, lck: 1 } },
     extraHp: 6,
     retinue: [0, 0, 3, 3],
   },
   {
     id: 'warlord',
     title: 'Seigneur Brutus',
-    template: { name: 'Seigneur Brutus', klassKey: 'berserker', weaponKey: 'steelAxe', stats: { hp: 42, str: 14, skl: 6, spd: 8, def: 6, lck: 1 } },
+    template: { name: 'Seigneur Brutus', klassKey: 'berserker', weaponKey: 'steelAxe', stats: { hp: 46, str: 15, skl: 6, spd: 8, def: 6, lck: 1 } },
     extraHp: 8,
     retinue: [1, 1, 2, 5],
   },
   {
     id: 'marksman',
     title: 'Tireur royal',
-    template: { name: 'Tireur royal', klassKey: 'sniper', weaponKey: 'steelBow', stats: { hp: 32, str: 10, skl: 13, spd: 10, def: 7, lck: 3 } },
+    template: { name: 'Tireur royal', klassKey: 'sniper', weaponKey: 'steelBow', stats: { hp: 36, str: 11, skl: 13, spd: 10, def: 7, lck: 3 } },
     extraHp: 8,
     retinue: [3, 3, 0, 5],
   },
@@ -87,6 +90,7 @@ export function bossById(id: string | undefined): BossDef {
 }
 
 function makeEnemy(t: EnemyTemplate, boost: number, x: number, y: number, name?: string): Unit {
+  const str = Math.max(1, t.stats.str + Math.ceil(boost / 2) + STR_OFFSET);
   return {
     id: `e${enemyId++}`,
     name: name ?? t.name,
@@ -96,7 +100,7 @@ function makeEnemy(t: EnemyTemplate, boost: number, x: number, y: number, name?:
     xp: 0,
     stats: {
       hp: t.stats.hp + boost * 2,
-      str: t.stats.str + Math.ceil(boost / 2),
+      str,
       skl: t.stats.skl + Math.ceil(boost / 2),
       spd: t.stats.spd + Math.floor(boost / 2),
       def: t.stats.def + Math.floor(boost / 2),
@@ -120,18 +124,19 @@ export function generateEnemies(type: NodeType, floor: number, map: MapDef, boss
 
   if (type === 'boss') {
     const def = bossById(bossId);
-    const boss = makeEnemy(def.template, 5, map.bossSpawn.x, map.bossSpawn.y);
+    const boss = makeEnemy(def.template, 8, map.bossSpawn.x, map.bossSpawn.y);
     boss.stats.hp += def.extraHp;
     boss.currentHp = boss.stats.hp;
     const retinue = def.retinue.map((i) => {
       const s = take();
-      return makeEnemy(TEMPLATES[i], 3, s.x, s.y);
+      return makeEnemy(TEMPLATES[i], 6, s.x, s.y);
     });
     return [boss, ...retinue];
   }
 
-  const boost = type === 'elite' ? floor + 2 : floor;
-  const count = Math.min(3 + Math.floor(floor / 2) + (type === 'elite' ? 1 : 0), spawns.length);
+  const scaled = Math.round(floor * 1.5);
+  const boost = type === 'elite' ? scaled + 1 : scaled;
+  const count = Math.min(3 + Math.floor(floor / 2), spawns.length);
   const pool = floor >= 2 ? [...TEMPLATES, ...ADVANCED_TEMPLATES] : TEMPLATES;
   const units: Unit[] = [];
   for (let i = 0; i < count; i++) {

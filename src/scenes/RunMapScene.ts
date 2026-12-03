@@ -8,8 +8,10 @@ import {
   nodeById,
   promote,
   reachableNodes,
+  relicById,
   rosterClass,
   rosterToUnits,
+  rosterWeapon,
   saveRun,
 } from '../run/run';
 import { bossById, generateEnemies } from '../data/encounters';
@@ -17,6 +19,7 @@ import { BOSS_MAP_ID, mapById, randomBattleMapId } from '../data/maps';
 import { characterById } from '../data/characters';
 import { CLASSES, PROMOTIONS } from '../data/gamedata';
 import { ensureAnimations, makeButton, resizeToMenu } from '../ui/helpers';
+import { showStatSheet } from '../ui/statSheet';
 
 const NODE_ICON: Record<string, string> = {
   combat: '⚔',
@@ -74,6 +77,12 @@ export class RunMapScene extends Phaser.Scene {
     this.add
       .text(width - 20, 36, `💰 ${this.run.gold} or   🎖 ${this.run.seals}`, { fontSize: '20px', fontStyle: 'bold', color: '#ffcc55' })
       .setOrigin(1, 0.5);
+    if ((this.run.relics ?? []).length > 0) {
+      const names = this.run.relics!.map((id) => `${relicById(id).icon} ${relicById(id).name}`).join('   ');
+      this.add
+        .text(width / 2, 66, `Reliques : ${names}`, { fontSize: '13px', color: '#99ddbb', wordWrap: { width: width - 40 }, align: 'center' })
+        .setOrigin(0.5, 0);
+    }
   }
 
   // ---------- Rendu du roster en bas ----------
@@ -82,7 +91,7 @@ export class RunMapScene extends Phaser.Scene {
     const { width, height } = this.scale;
     const y = height - 72;
     this.add.rectangle(0, y - 36, width, 110, 0x14141e).setOrigin(0);
-    this.add.text(16, y - 28, 'Équipe :', { fontSize: '13px', color: '#8899bb' });
+    this.add.text(16, y - 28, 'Équipe (clic sur un personnage = fiche de stats) :', { fontSize: '13px', color: '#8899bb' });
 
     const members = this.run.roster;
     const step = Math.min(128, (width - 100) / members.length);
@@ -97,6 +106,22 @@ export class RunMapScene extends Phaser.Scene {
       } else {
         sprite.play(`${klass.sprite}-idle`);
       }
+      sprite.setInteractive({ useHandCursor: true });
+      sprite.on('pointerdown', () =>
+        showStatSheet(this, {
+          name: c.name,
+          klass,
+          level: r.level,
+          xp: r.xp,
+          currentHp: r.currentHp,
+          stats: r.stats,
+          weapon: rosterWeapon(r),
+          items: r.items,
+          promoted: r.promoted,
+          dead: r.dead,
+          showGrowths: true,
+        }),
+      );
       const star = r.promoted ? '★' : '';
       this.add
         .text(x, y + 22, r.dead ? `${c.name} ☠` : `${star}${c.name} niv.${r.level}\n${r.currentHp}/${r.stats.hp} PV`, {

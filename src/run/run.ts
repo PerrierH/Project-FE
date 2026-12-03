@@ -60,6 +60,8 @@ export interface RunState {
   seals: number;
   /** Boss de cette run (voir BOSSES dans encounters.ts). */
   bossId?: string;
+  /** Reliques passives obtenues pendant la run (voir RELICS). */
+  relics?: string[];
 }
 
 export function loadRun(): RunState | null {
@@ -68,6 +70,7 @@ export function loadRun(): RunState | null {
   // Compatibilité avec les sauvegardes d'avant les niveaux / l'or.
   run.gold ??= 0;
   run.seals ??= 0;
+  run.relics ??= [];
   run.bossId ??= randomBossId();
   for (const r of run.roster) {
     r.level ??= 1;
@@ -170,6 +173,7 @@ export function startRun(charIds: string[]): RunState {
     gold: START_GOLD,
     seals: 0,
     bossId: randomBossId(),
+    relics: [],
   };
   const profile = loadProfile();
   profile.runsPlayed++;
@@ -191,6 +195,7 @@ export function reachableNodes(run: RunState): RunNode[] {
 
 /** Construit les unités jouables pour un combat à partir du roster vivant. */
 export function rosterToUnits(run: RunState, spawns: Array<{ x: number; y: number }>): Unit[] {
+  const bonus = relicStatBonus(run);
   return run.roster
     .filter((r) => !r.dead)
     .map((r, i) => {
@@ -200,7 +205,7 @@ export function rosterToUnits(run: RunState, spawns: Array<{ x: number; y: numbe
         name: c.name,
         team: 'player' as const,
         klass: rosterClass(r),
-        stats: { ...r.stats },
+        stats: addStats(r.stats, bonus),
         level: r.level,
         xp: r.xp,
         currentHp: r.currentHp,
@@ -216,6 +221,8 @@ export function rosterToUnits(run: RunState, spawns: Array<{ x: number; y: numbe
 
 /** Réinjecte l'état post-combat (PV, objets, morts) dans le roster. */
 export function applyBattleOutcome(run: RunState, battleUnits: Unit[]): void {
+  const bonus = relicStatBonus(run);
+  const rations = hasRelic(run, 'rations');
   for (const r of run.roster) {
     const u = battleUnits.find((b) => b.id === r.charId);
     if (!u) continue;
@@ -223,8 +230,9 @@ export function applyBattleOutcome(run: RunState, battleUnits: Unit[]): void {
       r.dead = true; // permadeath pour la run
       r.currentHp = 0;
     } else {
-      r.currentHp = u.currentHp;
-      r.stats = { ...u.stats };
+      // Les bonus de reliques sont temporaires : on ne les fige pas dans le roster.
+      r.stats = subStats(u.stats, bonus);
+      r.currentHp = rations ? Math.min(r.stats.hp, u.currentHp + Math.ceil(r.stats.hp * 0.25)) : u.currentHp;
       r.level = u.level;
       r.xp = u.xp;
       r.items = u.items.map((it) => ({ ...it }));
@@ -267,9 +275,79 @@ export function promote(run: RunState, r: RosterUnit): string {
 }
 
 /** Or gagné à la fin d'un combat. */
-export function battleGold(type: NodeType, floor: number): number {
+export function battleGold(type: NodeType, floor: number, run?: RunState): number {
   const base = type === 'elite' ? 50 + floor * 8 : 25 + floor * 5;
-  return base + Math.floor(Math.random() * 11);
+  const gold = base + Math.floor(Math.random() * 11);
+  return run && hasRelic(run, 'purse') ? Math.round(gold * 1.3) : gold;
+}
+
+// ---------- Reliques (effets passifs pour toute la run) ----------
+
+export interface Relic {
+  id: string;
+  icon: string;
+  name: string;
+  desc: string;
+  /** Bonus de stats appliqué à toute l'équipe pendant les combats. */
+  stats?: Partial<Stats>;
+}
+
+export const RELICS: Relic[] = [
+  { id: 'might', icon: '⚔', name: 'Anneau de force', desc: '+1 Force en combat pour toute l\'équipe', stats: { str: 1 } },
+  { id: 'guard', icon: '🛡', name: 'Amulette de garde', desc: '+1 Défense en combat pour toute l\'équipe', stats: { def: 1 } },
+  { id: 'clover', icon: '🍀', name: 'Trèfle porte-bonheur', desc: '+3 Chance en combat pour toute l\'équipe', stats: { lck: 3 } },
+  { id: 'lens', icon: '🔍', name: 'Lentille de précision', desc: '+2 Compétence en combat pour toute l\'équipe', stats: { skl: 2 } },
+  { id: 'scroll', icon: '📜', name: 'Parchemin ancien', desc: '+25 % d\'XP gagnée' },
+  { id: 'purse', icon: '👛', name: 'Bourse sans fond', desc: '+30 % d\'or après chaque combat' },
+  { id: 'banner', icon: '🚩', name: 'Étendard', desc: 'Soigne 3 PV à toute l\'équipe au début de chaque tour' },
+  { id: 'rations', icon: '🍖', name: 'Rations', desc: 'Soigne 25 % des PV max après chaque victoire' },
+];
+
+export function relicById(id: string): Relic {
+  const r = RELICS.find((x) => x.id === id);
+  if (!r) throw new Error(`Relique inconnue : ${id}`);
+  return r;
+}
+
+export function hasRelic(run: RunState, id: string): boolean {
+  return (run.relics ?? []).includes(id);
+}
+
+/** Tire des reliques que la run ne possède pas encore. */
+export function drawRelics(run: RunState, count: number): Relic[] {
+  const pool = RELICS.filter((r) => !hasRelic(run, r.id));
+  const result: Relic[] = [];
+  while (result.length < count && pool.length > 0) {
+    result.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+  }
+  return result;
+}
+
+export function relicStatBonus(run: RunState): Partial<Stats> {
+  const total: Partial<Stats> = {};
+  for (const id of run.relics ?? []) {
+    const stats = relicById(id).stats;
+    if (!stats) continue;
+    for (const key of Object.keys(stats) as Array<keyof Stats>) total[key] = (total[key] ?? 0) + (stats[key] ?? 0);
+  }
+  return total;
+}
+
+export function addStats(base: Stats, bonus: Partial<Stats>): Stats {
+  const out = { ...base };
+  for (const key of Object.keys(bonus) as Array<keyof Stats>) out[key] += bonus[key] ?? 0;
+  return out;
+}
+
+export function subStats(base: Stats, bonus: Partial<Stats>): Stats {
+  const out = { ...base };
+  for (const key of Object.keys(bonus) as Array<keyof Stats>) out[key] -= bonus[key] ?? 0;
+  return out;
+}
+
+/** Multiplicateur d'XP selon les reliques. */
+export function relicXpMultiplier(run: RunState | null): number {
+  return run && hasRelic(run, 'scroll') ? 1.25 : 1;
 }
 
 /** Personnages jamais recrutés dans cette run. */

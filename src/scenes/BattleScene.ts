@@ -8,19 +8,25 @@ import { decideAction } from '../core/ai';
 import { createMap, mapById } from '../data/maps';
 import type { MapDef } from '../data/maps';
 import { ensureAnimations, preloadAssets } from '../ui/helpers';
+import { showStatSheet } from '../ui/statSheet';
 import type { NodeType } from '../run/run';
 import {
+  addStats,
   applyBattleOutcome,
   battleGold,
   canPromote,
   clearRun,
+  hasRelic,
   loadProfile,
   loadRun,
   promote,
+  relicStatBonus,
+  relicXpMultiplier,
   rosterClass,
   rosterWeapon,
   saveProfile,
   saveRun,
+  subStats,
 } from '../run/run';
 
 export const TILE = 48;
@@ -57,6 +63,7 @@ export class BattleScene extends Phaser.Scene {
   private forecastText!: Phaser.GameObjects.Text;
   private logText!: Phaser.GameObjects.Text;
   private logLines: string[] = [];
+  private hoverTile = { x: -1, y: -1 };
   private turnText!: Phaser.GameObjects.Text;
   private banner!: Phaser.GameObjects.Text;
   private menu: Phaser.GameObjects.Container | null = null;
@@ -200,7 +207,7 @@ export class BattleScene extends Phaser.Scene {
       .text(380, uiY + 8, '', { fontSize: '12px', color: '#9db8d8', lineSpacing: 2 })
       .setWordWrapWidth(this.map.width * TILE - 392);
     this.logLines = [];
-    this.add.text(12, uiY + UI_HEIGHT - 20, 'Clic droit : annuler  ·  survolez un ennemi encadré pour la prévision', {
+    this.add.text(12, uiY + UI_HEIGHT - 20, 'Clic droit : annuler / fiche d\'une unité (ou touche I)  ·  survolez un ennemi encadré pour la prévision', {
       fontSize: '11px',
       color: '#667088',
     });
@@ -245,7 +252,8 @@ export class BattleScene extends Phaser.Scene {
       const x = Math.floor(pointer.worldX / TILE);
       const y = Math.floor(pointer.worldY / TILE);
       if (pointer.rightButtonDown()) {
-        this.cancel();
+        if (this.phase.kind === 'idle' && this.unitAt(x, y)) this.openStatSheet(x, y);
+        else this.cancel();
         return;
       }
       if (x < 0 || y < 0 || x >= this.map.width || y >= this.map.height) return;
@@ -259,6 +267,26 @@ export class BattleScene extends Phaser.Scene {
     });
 
     this.input.mouse?.disableContextMenu();
+    this.input.keyboard?.on('keydown-I', () => {
+      if (this.phase.kind === 'idle' || this.phase.kind === 'unitSelected') this.openStatSheet(this.hoverTile.x, this.hoverTile.y);
+    });
+  }
+
+  private openStatSheet(x: number, y: number): void {
+    const unit = this.unitAt(x, y);
+    if (!unit) return;
+    showStatSheet(this, {
+      name: unit.name,
+      klass: unit.klass,
+      level: unit.level,
+      xp: unit.xp,
+      currentHp: unit.currentHp,
+      stats: unit.stats,
+      weapon: unit.weapon,
+      items: unit.items,
+      promoted: unit.klass.promoted,
+      showGrowths: unit.team === 'player',
+    });
   }
 
   private cancel(): void {
@@ -289,6 +317,7 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private handleHover(x: number, y: number): void {
+    this.hoverTile = { x, y };
     if (x < 0 || y < 0 || x >= this.map.width || y >= this.map.height) {
       this.infoText.setText('');
       return;
@@ -504,7 +533,8 @@ export class BattleScene extends Phaser.Scene {
     const r = run?.roster.find((m) => m.charId === unit.id);
     if (!run || !r) return;
     // Le roster est resynchronisé sur l'état du combat avant la promotion.
-    r.stats = { ...unit.stats };
+    const bonus = relicStatBonus(run);
+    r.stats = subStats(unit.stats, bonus);
     r.currentHp = unit.currentHp;
     r.level = unit.level;
     r.xp = unit.xp;
@@ -513,7 +543,7 @@ export class BattleScene extends Phaser.Scene {
 
     unit.klass = rosterClass(r);
     unit.weapon = rosterWeapon(r);
-    unit.stats = { ...r.stats };
+    unit.stats = addStats(r.stats, bonus);
     unit.currentHp = r.currentHp;
     unit.level = r.level;
     unit.xp = r.xp;
@@ -575,7 +605,7 @@ export class BattleScene extends Phaser.Scene {
       onDone();
       return;
     }
-    const gain = xpForFight(player.level, foe.level, foe.currentHp <= 0);
+    const gain = Math.round(xpForFight(player.level, foe.level, foe.currentHp <= 0) * relicXpMultiplier(loadRun()));
     const ups = grantXp(player, player.klass.growths, gain);
     this.floatText(player, `+${gain} XP`, '#88ccff', 14, 14);
     if (ups.length === 0) {
@@ -847,6 +877,14 @@ export class BattleScene extends Phaser.Scene {
     if (this.checkGameEnd()) return;
     this.turn++;
     for (const u of this.units) u.hasActed = false;
+    const run = loadRun();
+    if (run && hasRelic(run, 'banner')) {
+      for (const u of this.units) {
+        if (u.team !== 'player' || u.currentHp <= 0 || u.currentHp >= u.stats.hp) continue;
+        u.currentHp = Math.min(u.stats.hp, u.currentHp + 3);
+        this.floatText(u, '+3 PV', '#66ee88', 14);
+      }
+    }
     for (const u of this.units) this.syncUnitSprite(u);
     this.phase = { kind: 'idle' };
     this.updateTurnText();
@@ -892,13 +930,13 @@ export class BattleScene extends Phaser.Scene {
       }
 
       saveProfile(profile);
-      const gold = battleGold(this.nodeType, this.floor);
+      const gold = battleGold(this.nodeType, this.floor, run);
       run.gold += gold;
-      // Les élites laissent tomber un Sceau de maître.
+      // Les élites laissent tomber un Sceau de maître et une relique au choix.
       const seal = this.nodeType === 'elite';
       if (seal) run.seals++;
       saveRun(run);
-      this.endBanner('🏆 VICTOIRE !', () => this.scene.start('reward', { gold, seal }));
+      this.endBanner('🏆 VICTOIRE !', () => this.scene.start('reward', { gold, seal, relic: seal }));
       return;
     }
 

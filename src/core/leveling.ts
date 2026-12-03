@@ -3,7 +3,7 @@ import type { Stats } from './types';
 export const MAX_LEVEL = 20;
 export const XP_PER_LEVEL = 100;
 /** Multiplicateur d'XP des combats : règle la vitesse pour atteindre le niveau de promotion. */
-const XP_RATE = 2;
+const XP_RATE = 14;
 
 const STAT_KEYS: Array<keyof Stats> = ['hp', 'str', 'skl', 'spd', 'def', 'lck'];
 

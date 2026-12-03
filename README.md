@@ -32,6 +32,8 @@ npm run dev     # → http://localhost:5173
 - **Boutique** : dépense l'or en objets de soin, bonus de stats permanents ou parchemins d'XP ([shop.ts](./src/data/shop.ts))
 - **Événements** : dilemmes à choix (fontaine, coffre piégé, maître d'armes, autel) dans [events.ts](./src/data/events.ts)
 - **Promotion** : au niveau 10, un personnage peut utiliser un **🎖 Sceau de maître** (boutique 120 or, ou garanti en battant une unité d'élite) depuis le menu d'unité en combat ou le roster de la carte (« ⭐ Promouvoir », sprite de classe avancée) : classe avancée (ex. Lord → Great Lord), bonus de stats, arme améliorée, niveau remis à 1, ★ en combat. Données dans `PROMOTIONS` / `WEAPON_UPGRADES` de [gamedata.ts](./src/data/gamedata.ts)
+- **Reliques** : battre une élite offre le choix entre 2 reliques passives pour toute la run (Force, Défense, Chance, Compétence, XP, or, soin par tour, soin après combat), définies dans `RELICS` de [run.ts](./src/run/run.ts)
+- **Équilibrage** : `npx tsx tools/sim.ts [N]` simule N runs complètes avec un bot (≈ 40 % de victoires visées)
 - **Recrutement** : un voyageur (parmi les persos non choisis) rejoint l'équipe à un niveau proche de la moyenne ; équipe limitée à 5, il faut alors remplacer un membre
 
 ## Sauvegarde
