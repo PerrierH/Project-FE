@@ -1,6 +1,14 @@
 import Phaser from 'phaser';
-import type { Item, Stats, UnitClass, Weapon } from '../core/types';
+import type { Item, MoveType, Stats, UnitClass, Weapon } from '../core/types';
 import { XP_PER_LEVEL } from '../core/leveling';
+
+const MOVE_LABEL: Record<MoveType, string> = {
+  foot: 'infanterie',
+  mounted: 'monté : ni montagne ni eau, forêt lente',
+  armor: 'armure : ni montagne ni eau, forêt lente',
+  flying: 'vol : ignore le relief et l\'eau',
+  brigand: 'agile : montagne facilitée',
+};
 
 export interface StatSheetData {
   name: string;
@@ -49,7 +57,7 @@ export function showStatSheet(scene: Phaser.Scene, d: StatSheetData): void {
 
   const star = d.promoted ? '★ ' : '';
   add(scene.add.text(left, top + 14, `${star}${d.name}`, { fontSize: '24px', fontStyle: 'bold', color: d.promoted ? '#ffdd88' : '#e8ecff' }));
-  add(scene.add.text(left, top + 46, `${d.klass.name}  ·  Niv. ${d.level}  ·  Mvt ${d.klass.move}${d.dead ? '  ·  ☠ tombé' : ''}`, { fontSize: '15px', color: '#aabbdd' }));
+  add(scene.add.text(left, top + 46, `${d.klass.name}  ·  Niv. ${d.level}  ·  Mvt ${d.klass.move} (${MOVE_LABEL[d.klass.moveType ?? 'foot']})${d.dead ? '  ·  ☠ tombé' : ''}`, { fontSize: '15px', color: '#aabbdd' }));
 
   if (scene.textures.exists(d.klass.sprite)) {
     const spr = add(scene.add.sprite(cx + w / 2 - 70, top + 80, d.klass.sprite).setOrigin(0.5, 1).setScale(4));

@@ -1,4 +1,4 @@
-import type { Terrain, TerrainType, Unit } from './types';
+import type { MoveType, Terrain, TerrainType, Unit } from './types';
 
 export const TERRAIN: Record<TerrainType, Terrain> = {
   plain: { type: 'plain', name: 'Plaine', moveCost: 1, avoidBonus: 0, defBonus: 0, color: 0x7ec850 },
@@ -20,6 +20,24 @@ export interface GameMap {
 
 export function terrainAt(map: GameMap, x: number, y: number): Terrain {
   return TERRAIN[map.tiles[y][x]];
+}
+
+/** Coût d'entrée d'un terrain selon le type de déplacement (Infinity = infranchissable). */
+export function moveCostFor(terrain: Terrain, moveType: MoveType = 'foot'): number {
+  const t = terrain.type;
+  if (t === 'wall' || t === 'house') return Infinity;
+  switch (moveType) {
+    case 'flying':
+      return 1;
+    case 'mounted':
+    case 'armor':
+      if (t === 'mountain' || t === 'water') return Infinity;
+      return t === 'forest' ? 3 : terrain.moveCost;
+    case 'brigand':
+      return t === 'mountain' ? 2 : terrain.moveCost;
+    default:
+      return terrain.moveCost;
+  }
 }
 
 export function inBounds(map: GameMap, x: number, y: number): boolean {
@@ -69,7 +87,7 @@ export function movementField(map: GameMap, unit: Unit, units: Unit[]): MoveFiel
       if (!inBounds(map, nx, ny)) continue;
       const blocker = occupied.get(`${nx},${ny}`);
       if (blocker && blocker.team !== unit.team) continue;
-      const stepCost = terrainAt(map, nx, ny).moveCost;
+      const stepCost = moveCostFor(terrainAt(map, nx, ny), unit.klass.moveType);
       const newCost = current.cost + stepCost;
       if (newCost > unit.klass.move) continue;
       const key = `${nx},${ny}`;

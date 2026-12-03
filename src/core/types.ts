@@ -23,9 +23,14 @@ export interface Stats {
   lck: number;
 }
 
+/** Type de déplacement : détermine le coût de chaque terrain (voir moveCostFor). */
+export type MoveType = 'foot' | 'mounted' | 'armor' | 'flying' | 'brigand';
+
 export interface UnitClass {
   name: string;
   move: number;
+  /** Par défaut : infanterie ('foot'). */
+  moveType?: MoveType;
   color: number;
   /** Lettre affichée en secours si le sprite manque. */
   glyph: string;

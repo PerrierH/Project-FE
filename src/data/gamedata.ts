@@ -11,24 +11,24 @@ const g = (hp: number, str: number, skl: number, spd: number, def: number, lck: 
 
 export const CLASSES: Record<string, UnitClass> = {
   lord: { name: 'Lord', move: 5, color: 0x4da6ff, glyph: 'L', sprite: 'lord', frameH: 16, growths: g(80, 45, 45, 45, 30, 45) },
-  cavalier: { name: 'Cavalier', move: 7, color: 0xffa64d, glyph: 'C', sprite: 'cavalier', frameH: 32, growths: g(75, 40, 40, 40, 35, 30) },
+  cavalier: { name: 'Cavalier', move: 7, moveType: 'mounted', color: 0xffa64d, glyph: 'C', sprite: 'cavalier', frameH: 32, growths: g(75, 40, 40, 40, 35, 30) },
   fighter: { name: 'Fighter', move: 5, color: 0xff6666, glyph: 'F', sprite: 'fighter', frameH: 16, growths: g(90, 50, 30, 30, 25, 25) },
   archer: { name: 'Archer', move: 5, color: 0x66dd99, glyph: 'A', sprite: 'archer', frameH: 16, growths: g(70, 40, 50, 45, 20, 35) },
   myrmidon: { name: 'Myrmidon', move: 6, color: 0xcc88ff, glyph: 'M', sprite: 'myrmidon', frameH: 16, growths: g(70, 35, 50, 60, 15, 40) },
   soldier: { name: 'Soldier', move: 5, color: 0xdddddd, glyph: 'S', sprite: 'soldier', frameH: 16, growths: g(80, 40, 35, 30, 40, 20) },
-  brigand: { name: 'Brigand', move: 5, color: 0xbb5544, glyph: 'B', sprite: 'brigand', frameH: 16, growths: g(85, 50, 30, 35, 20, 20) },
+  brigand: { name: 'Brigand', move: 5, moveType: 'brigand', color: 0xbb5544, glyph: 'B', sprite: 'brigand', frameH: 16, growths: g(85, 50, 30, 35, 20, 20) },
   // Classes réservées aux ennemis.
-  thief: { name: 'Voleur', move: 6, color: 0x99aa66, glyph: 'T', sprite: 'thief', frameH: 16, growths: g(65, 30, 45, 65, 15, 40) },
+  thief: { name: 'Voleur', move: 6, moveType: 'brigand', color: 0x99aa66, glyph: 'T', sprite: 'thief', frameH: 16, growths: g(65, 30, 45, 65, 15, 40) },
   hero: { name: 'Héros', move: 5, color: 0x88aacc, glyph: 'H', sprite: 'hero', frameH: 16, growths: g(80, 45, 50, 40, 35, 30) },
-  wyvern: { name: 'Cavalier wyverne', move: 7, color: 0x77aa55, glyph: 'W', sprite: 'wyvern', frameH: 32, growths: g(80, 50, 40, 40, 40, 25) },
+  wyvern: { name: 'Cavalier wyverne', move: 7, moveType: 'flying', color: 0x77aa55, glyph: 'W', sprite: 'wyvern', frameH: 32, growths: g(80, 50, 40, 40, 40, 25) },
   // Classes promues (Sceau de maître), marquées d'une étoile en jeu.
-  greatLord: { name: 'Great Lord', move: 6, color: 0x4da6ff, glyph: 'L', sprite: 'greatlord', frameH: 32, promoted: true, growths: g(85, 50, 50, 50, 35, 50) },
-  paladin: { name: 'Paladin', move: 8, color: 0xffa64d, glyph: 'P', sprite: 'paladin', frameH: 32, promoted: true, growths: g(80, 45, 45, 45, 40, 35) },
+  greatLord: { name: 'Great Lord', move: 6, moveType: 'mounted', color: 0x4da6ff, glyph: 'L', sprite: 'greatlord', frameH: 32, promoted: true, growths: g(85, 50, 50, 50, 35, 50) },
+  paladin: { name: 'Paladin', move: 8, moveType: 'mounted', color: 0xffa64d, glyph: 'P', sprite: 'paladin', frameH: 32, promoted: true, growths: g(80, 45, 45, 45, 40, 35) },
   warrior: { name: 'Warrior', move: 5, color: 0xff6666, glyph: 'W', sprite: 'warrior', frameH: 32, promoted: true, growths: g(95, 55, 35, 35, 30, 30) },
   sniper: { name: 'Sniper', move: 6, color: 0x66dd99, glyph: 'S', sprite: 'sniper', frameH: 16, promoted: true, growths: g(75, 45, 55, 50, 25, 40) },
   swordmaster: { name: 'Swordmaster', move: 7, color: 0xcc88ff, glyph: 'S', sprite: 'swordmaster', frameH: 16, promoted: true, growths: g(75, 40, 55, 65, 20, 45) },
-  general: { name: 'General', move: 5, color: 0xdddddd, glyph: 'G', sprite: 'general', frameH: 32, promoted: true, growths: g(85, 45, 40, 30, 45, 25) },
-  berserker: { name: 'Berserker', move: 6, color: 0xbb5544, glyph: 'B', sprite: 'berserker', frameH: 32, promoted: true, growths: g(90, 55, 35, 40, 25, 25) },
+  general: { name: 'General', move: 5, moveType: 'armor', color: 0xdddddd, glyph: 'G', sprite: 'general', frameH: 32, promoted: true, growths: g(85, 45, 40, 30, 45, 25) },
+  berserker: { name: 'Berserker', move: 6, moveType: 'brigand', color: 0xbb5544, glyph: 'B', sprite: 'berserker', frameH: 32, promoted: true, growths: g(90, 55, 35, 40, 25, 25) },
 };
 
 /** Niveau minimal pour utiliser un Sceau de maître. */
