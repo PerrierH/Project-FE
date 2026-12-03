@@ -1,5 +1,6 @@
+import { inBounds, moveCostFor, terrainAt } from '../core/grid';
 import type { GameMap } from '../core/grid';
-import type { TerrainType } from '../core/types';
+import type { TerrainType, Unit } from '../core/types';
 
 /**
  * Cartes du Crap a Snap Pack v3.1 {Aura Wolf} (FE-Repo), transcrites case par
@@ -298,6 +299,43 @@ export function createMap(def: MapDef): GameMap {
   const rows = def.layout.split('\n');
   const tiles = rows.map((row) => [...row].map((c) => CHAR_TO_TERRAIN[c] ?? 'plain'));
   return { width: tiles[0].length, height: tiles.length, tiles };
+}
+
+/**
+ * Garantit qu'aucune unité ne démarre sur un mur, hors carte ou sur la case d'une autre :
+ * une unité mal placée est déplacée vers la case libre franchissable la plus proche.
+ */
+export function fixSpawns(map: GameMap, units: Unit[]): void {
+  const taken = new Set<string>();
+  const usable = (u: Unit, x: number, y: number): boolean =>
+    inBounds(map, x, y) && moveCostFor(terrainAt(map, x, y), u.klass.moveType) !== Infinity && !taken.has(`${x},${y}`);
+  for (const u of units) {
+    if (!usable(u, u.x, u.y)) {
+      const seen = new Set([`${u.x},${u.y}`]);
+      const queue = [{ x: u.x, y: u.y }];
+      let found: { x: number; y: number } | undefined;
+      while (queue.length > 0 && !found) {
+        const c = queue.shift()!;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = c.x + dx;
+          const ny = c.y + dy;
+          const key = `${nx},${ny}`;
+          if (seen.has(key) || nx < -1 || ny < -1 || nx > map.width || ny > map.height) continue;
+          seen.add(key);
+          if (usable(u, nx, ny)) {
+            found = { x: nx, y: ny };
+            break;
+          }
+          queue.push({ x: nx, y: ny });
+        }
+      }
+      if (found) {
+        u.x = found.x;
+        u.y = found.y;
+      }
+    }
+    taken.add(`${u.x},${u.y}`);
+  }
 }
 
 export function randomBattleMapId(): string {

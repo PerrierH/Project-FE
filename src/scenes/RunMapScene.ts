@@ -15,7 +15,7 @@ import {
   saveRun,
 } from '../run/run';
 import { bossById, generateEnemies } from '../data/encounters';
-import { BOSS_MAP_ID, mapById, randomBattleMapId } from '../data/maps';
+import { BOSS_MAP_ID, createMap, fixSpawns, mapById, randomBattleMapId } from '../data/maps';
 import { characterById } from '../data/characters';
 import { CLASSES, PROMOTIONS } from '../data/gamedata';
 import { ensureAnimations, makeButton, resizeToMenu } from '../ui/helpers';
@@ -270,6 +270,7 @@ export class RunMapScene extends Phaser.Scene {
       return;
     }
     const enemies = generateEnemies(node.type, node.floor, mapDef, this.run.bossId);
+    fixSpawns(createMap(mapDef), [...players, ...enemies]);
     this.scene.start('battle', { players, enemies, nodeType: node.type, mapId, floor: node.floor });
   }
 }

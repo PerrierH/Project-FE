@@ -15,6 +15,7 @@ for (const def of Object.values(MAPS)) {
   def.playerSpawns.forEach((p, i) => check(`joueur ${i}`, p));
   def.enemySpawns.forEach((p, i) => check(`ennemi ${i}`, p));
   check('boss', def.bossSpawn);
+  check('boss', def.bossSpawn);
   const all = [...def.playerSpawns, ...def.enemySpawns].map((p) => `${p.x},${p.y}`);
   const dup = all.filter((k, i) => all.indexOf(k) !== i);
   if (dup.length) issues.push(`spawns en double : ${[...new Set(dup)].join(' ')}`);
