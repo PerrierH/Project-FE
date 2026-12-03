@@ -9,7 +9,19 @@ import { createMap, mapById } from '../data/maps';
 import type { MapDef } from '../data/maps';
 import { ensureAnimations, preloadAssets } from '../ui/helpers';
 import type { NodeType } from '../run/run';
-import { applyBattleOutcome, battleGold, clearRun, loadProfile, loadRun, saveProfile, saveRun } from '../run/run';
+import {
+  applyBattleOutcome,
+  battleGold,
+  canPromote,
+  clearRun,
+  loadProfile,
+  loadRun,
+  promote,
+  rosterClass,
+  rosterWeapon,
+  saveProfile,
+  saveRun,
+} from '../run/run';
 
 export const TILE = 48;
 const UI_HEIGHT = 120;
@@ -113,7 +125,8 @@ export class BattleScene extends Phaser.Scene {
     const sprite = this.add
       .sprite(0, TILE * 0.46, variant)
       .setOrigin(0.5, 1)
-      .setScale(3);
+      .setScale(3)
+      .setName('body');
     sprite.play(`${variant}-idle`);
     if (unit.team === 'enemy') sprite.setFlipX(true);
     const hpBg = this.add.rectangle(0, TILE * 0.44, TILE * 0.7, 5, 0x222222);
@@ -135,10 +148,17 @@ export class BattleScene extends Phaser.Scene {
     const sprite = this.unitSprites.get(unit.id);
     if (!sprite) return;
     if (unit.currentHp <= 0) {
-      sprite.destroy();
       this.unitSprites.delete(unit.id);
+      this.tweens.add({
+        targets: sprite,
+        alpha: 0,
+        y: sprite.y - 12,
+        duration: 500,
+        onComplete: () => sprite.destroy(),
+      });
       return;
     }
+    this.restoreFacing(unit);
     sprite.setPosition(unit.x * TILE + TILE / 2, unit.y * TILE + TILE / 2);
     const hpBar = sprite.getByName('hp') as Phaser.GameObjects.Rectangle;
     const ratio = unit.currentHp / unit.stats.hp;
@@ -457,6 +477,9 @@ export class BattleScene extends Phaser.Scene {
         onClick: () => this.openItemMenu(unit, origin, targets),
       });
     }
+    if (unit.team === 'player' && this.canPromoteUnit(unit)) {
+      entries.push({ label: '⭐ Promouvoir', onClick: () => this.promoteUnit(unit) });
+    }
     entries.push({
       label: '⏳ Attendre',
       onClick: () => {
@@ -467,6 +490,39 @@ export class BattleScene extends Phaser.Scene {
     entries.push({ label: '✖ Annuler', onClick: () => this.cancelMove() });
 
     this.buildMenu(unit, entries);
+  }
+
+  private canPromoteUnit(unit: Unit): boolean {
+    const run = loadRun();
+    const r = run?.roster.find((m) => m.charId === unit.id);
+    return !!run && !!r && canPromote(run, { ...r, level: unit.level });
+  }
+
+  /** Utilise un Sceau de maître en plein combat : la promotion consomme l'action de l'unité. */
+  private promoteUnit(unit: Unit): void {
+    const run = loadRun();
+    const r = run?.roster.find((m) => m.charId === unit.id);
+    if (!run || !r) return;
+    // Le roster est resynchronisé sur l'état du combat avant la promotion.
+    r.stats = { ...unit.stats };
+    r.currentHp = unit.currentHp;
+    r.level = unit.level;
+    r.xp = unit.xp;
+    const message = promote(run, r);
+    saveRun(run);
+
+    unit.klass = rosterClass(r);
+    unit.weapon = rosterWeapon(r);
+    unit.stats = { ...r.stats };
+    unit.currentHp = r.currentHp;
+    unit.level = r.level;
+    unit.xp = r.xp;
+    this.unitSprites.get(unit.id)?.destroy();
+    this.createUnitSprite(unit);
+
+    this.addLog(`⭐ ${message}`);
+    this.floatText(unit, '⭐ PROMOTION !', '#ffdd55', 18);
+    this.finishAction(unit);
   }
 
   private openItemMenu(unit: Unit, origin: { x: number; y: number }, targets: Unit[]): void {
@@ -573,32 +629,137 @@ export class BattleScene extends Phaser.Scene {
         playNext();
         return;
       }
-      const dx = (strike.defender.x - strike.attacker.x) * 10;
-      const dy = (strike.defender.y - strike.attacker.y) * 10;
-      this.tweens.add({
-        targets: atkSprite,
-        x: atkSprite.x + dx,
-        y: atkSprite.y + dy,
-        duration: 110,
-        yoyo: true,
-        onComplete: () => {
-          this.showDamageNumber(strike.defender, strike.hit ? strike.damage : null, strike.crit);
-          this.addLog(
-            `${strike.attacker.name} → ${strike.defender.name} : ` +
-              (strike.hit ? `${strike.damage} dégâts${strike.crit ? ' CRIT !' : ''}` : 'raté') +
-              (strike.lethal ? ' ☠ vaincu' : ''),
-          );
-          if (strike.hit) {
-            // Flash du défenseur pour bien voir qui encaisse.
-            this.tweens.add({ targets: defSprite, alpha: 0.15, duration: 70, yoyo: true, repeat: 1 });
-            if (strike.crit) this.cameras.main.shake(140, 0.006);
-          }
-          this.syncUnitSprite(strike.defender);
-          this.time.delayedCall(480, playNext);
-        },
+      this.playStrikeAnimation(strike.attacker, strike.defender, atkSprite, defSprite, strike.hit, strike.crit, () => {
+        this.showDamageNumber(strike.defender, strike.hit ? strike.damage : null, strike.crit);
+        this.addLog(
+          `${strike.attacker.name} → ${strike.defender.name} : ` +
+            (strike.hit ? `${strike.damage} dégâts${strike.crit ? ' CRIT !' : ''}` : 'raté') +
+            (strike.lethal ? ' ☠ vaincu' : ''),
+        );
+        this.syncUnitSprite(strike.defender);
+        this.time.delayedCall(450, playNext);
       });
     };
     playNext();
+  }
+
+  private bodyOf(unit: Unit): Phaser.GameObjects.Sprite | undefined {
+    return this.unitSprites.get(unit.id)?.getByName('body') as Phaser.GameObjects.Sprite | undefined;
+  }
+
+  private faceToward(unit: Unit, dx: number): void {
+    if (dx !== 0) this.bodyOf(unit)?.setFlipX(dx < 0);
+  }
+
+  private restoreFacing(unit: Unit): void {
+    this.bodyOf(unit)?.setFlipX(unit.team === 'enemy');
+  }
+
+  /** Corps à corps : recul, fente et coup ; à distance : projectile. Puis recul et flash du défenseur. */
+  private playStrikeAnimation(
+    attacker: Unit,
+    defender: Unit,
+    atkSprite: Phaser.GameObjects.Container,
+    defSprite: Phaser.GameObjects.Container,
+    hit: boolean,
+    crit: boolean,
+    onImpact: () => void,
+  ): void {
+    const tx = defender.x - attacker.x;
+    const ty = defender.y - attacker.y;
+    const len = Math.hypot(tx, ty) || 1;
+    const ux = tx / len;
+    const uy = ty / len;
+    const bx = atkSprite.x;
+    const by = atkSprite.y;
+    this.faceToward(attacker, tx);
+    atkSprite.setDepth(4);
+
+    const impact = (): void => {
+      this.showImpactEffect(defender, defSprite, ux, uy, hit, crit);
+      onImpact();
+    };
+    const back = (): void => {
+      this.tweens.add({
+        targets: atkSprite,
+        x: bx,
+        y: by,
+        duration: 160,
+        onComplete: () => atkSprite.setDepth(0),
+      });
+    };
+
+    if (Math.abs(tx) + Math.abs(ty) <= 1) {
+      this.tweens.add({
+        targets: atkSprite,
+        x: bx - ux * 7,
+        y: by - uy * 7,
+        duration: 110,
+        onComplete: () => {
+          this.tweens.add({
+            targets: atkSprite,
+            x: bx + ux * 24,
+            y: by + uy * 24,
+            duration: 80,
+            ease: 'Quad.easeIn',
+            onComplete: () => {
+              impact();
+              back();
+            },
+          });
+        },
+      });
+      return;
+    }
+
+    // Attaque à distance : léger recul puis projectile.
+    this.tweens.add({ targets: atkSprite, x: bx - ux * 5, y: by - uy * 5, duration: 120, yoyo: true });
+    const proj = this.add
+      .rectangle(bx, by - TILE * 0.1, 18, 4, 0xffe066)
+      .setStrokeStyle(1, 0x553300)
+      .setRotation(Math.atan2(ty, tx))
+      .setDepth(5);
+    this.time.delayedCall(120, () => {
+      this.tweens.add({
+        targets: proj,
+        x: defSprite.x,
+        y: defSprite.y - TILE * 0.1,
+        duration: 80 + len * 40,
+        onComplete: () => {
+          proj.destroy();
+          atkSprite.setDepth(0);
+          impact();
+        },
+      });
+    });
+  }
+
+  private showImpactEffect(
+    defender: Unit,
+    defSprite: Phaser.GameObjects.Container,
+    ux: number,
+    uy: number,
+    hit: boolean,
+    crit: boolean,
+  ): void {
+    const cx = defSprite.x;
+    const cy = defSprite.y - TILE * 0.1;
+    if (!hit) {
+      // Esquive : le défenseur se décale sur le côté.
+      this.tweens.add({ targets: defSprite, x: defSprite.x - uy * 10, y: defSprite.y + ux * 10, duration: 100, yoyo: true });
+      return;
+    }
+    const slash = this.add.graphics().setDepth(5);
+    slash.lineStyle(crit ? 5 : 3, crit ? 0xffee44 : 0xffffff, 1);
+    slash.lineBetween(cx - 16, cy - 16, cx + 16, cy + 16);
+    if (crit) slash.lineBetween(cx + 16, cy - 16, cx - 16, cy + 16);
+    this.tweens.add({ targets: slash, alpha: 0, duration: 220, onComplete: () => slash.destroy() });
+
+    const body = this.bodyOf(defender);
+    body?.setTintFill(crit ? 0xffee44 : 0xffffff);
+    this.time.delayedCall(110, () => body?.active && body.clearTint());
+    this.tweens.add({ targets: defSprite, x: defSprite.x + ux * 9, y: defSprite.y + uy * 9, duration: 90, yoyo: true });
+    if (crit) this.cameras.main.shake(140, 0.006);
   }
 
   private showDamageNumber(unit: Unit, damage: number | null, crit: boolean): void {
@@ -622,14 +783,25 @@ export class BattleScene extends Phaser.Scene {
       return;
     }
     const points = path.slice(1).map((p) => ({ x: p.x * TILE + TILE / 2, y: p.y * TILE + TILE / 2 }));
+    const body = this.bodyOf(unit);
+    const baseY = body?.y ?? 0;
+    sprite.setDepth(4);
     let i = 0;
     const step = (): void => {
       if (i >= points.length) {
+        sprite.setDepth(0);
+        if (body) body.y = baseY;
+        this.restoreFacing(unit);
         onDone();
         return;
       }
       const p = points[i++];
-      this.tweens.add({ targets: sprite, x: p.x, y: p.y, duration: 90, onComplete: step });
+      this.faceToward(unit, p.x - sprite.x);
+      const dust = this.add.circle(sprite.x, sprite.y + TILE * 0.4, 5, 0xddddcc, 0.6).setDepth(1);
+      this.tweens.add({ targets: dust, alpha: 0, scale: 2, duration: 300, onComplete: () => dust.destroy() });
+      // Petit saut à chaque case pour donner une impression de pas.
+      if (body) this.tweens.add({ targets: body, y: baseY - 7, duration: 65, yoyo: true });
+      this.tweens.add({ targets: sprite, x: p.x, y: p.y, duration: 130, onComplete: step });
     };
     step();
   }

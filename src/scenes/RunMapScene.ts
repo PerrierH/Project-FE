@@ -12,7 +12,7 @@ import {
   rosterToUnits,
   saveRun,
 } from '../run/run';
-import { generateEnemies } from '../data/encounters';
+import { bossById, generateEnemies } from '../data/encounters';
 import { BOSS_MAP_ID, mapById, randomBattleMapId } from '../data/maps';
 import { characterById } from '../data/characters';
 import { CLASSES, PROMOTIONS } from '../data/gamedata';
@@ -199,7 +199,7 @@ export class RunMapScene extends Phaser.Scene {
         .setStrokeStyle(3, isCurrent ? 0xffdd88 : canGo ? 0x66aaff : 0x333a55);
       this.add.text(x, y, NODE_ICON[node.type], { fontSize: '22px' }).setOrigin(0.5);
       this.add
-        .text(x, y + 38, NODE_LABEL[node.type], { fontSize: '12px', color: canGo ? '#aabbdd' : '#556077' })
+        .text(x, y + 38, node.type === 'boss' ? bossById(this.run.bossId).title : NODE_LABEL[node.type], { fontSize: '12px', color: canGo ? '#aabbdd' : '#556077' })
         .setOrigin(0.5);
 
       if (canGo) {
@@ -244,7 +244,7 @@ export class RunMapScene extends Phaser.Scene {
       this.scene.start('title', { message: 'Toute l\'équipe est tombée…' });
       return;
     }
-    const enemies = generateEnemies(node.type, node.floor, mapDef);
+    const enemies = generateEnemies(node.type, node.floor, mapDef, this.run.bossId);
     this.scene.start('battle', { players, enemies, nodeType: node.type, mapId, floor: node.floor });
   }
 }

@@ -13,6 +13,12 @@ pour les projets Fire Emblem. Merci aux auteurs :
 | `myrmidon-stand.png` | Myrmidon (M) Shorthaired Sword | Sephie |
 | `soldier-stand.png` | Soldier (M) Alt Lance | Alusq |
 | `brigand-stand.png` | Brigand (M) Improved +Clothing | Flasuban |
+| `greatlord-stand.png` | Great Lord (M) Ephraim Infantry | Topazlight |
+| `hero-stand.png` | Hero (M) Brown Shield Sword | Pikmin |
+| `wyvern-stand.png` | Wyvern Rider (M) Lance | Flasuban |
+| `paladin`, `warrior`, `sniper`, `swordmaster`, `general`, `berserker`, `thief` (`-stand.png`) | classes avancées / voleur (suffixe {IS}) | Intelligent Systems (rips) |
+
+Les variantes `*-enemy.png` sont recolorées (rouge) à partir de ces sprites.
 
 ## Cartes
 
@@ -23,6 +29,8 @@ Cartes du **Crap a Snap Pack v3.1** par **Aura Wolf** (rendus FE8, dossier
 - `map-ow12.png` — « Overworld 12 » (la rivière)
 - `map-town5.png` — « Town 5 » (le village)
 - `map-ow20.png` — « Overworld 20 » (le lac)
+- `map-ow3.png` — « Overworld 3 » (la plaine)
+- `map-ow11.png` — « Overworld 11 » (les remparts)
 - `map-castle5.png` — « Castle 5 » (la salle du trône, carte du boss)
 
 Les fichiers `*-walk.png` (déplacements animés, non encore intégrés) proviennent

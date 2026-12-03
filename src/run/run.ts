@@ -2,6 +2,7 @@ import type { Item, Stats, Unit, UnitClass, Weapon } from '../core/types';
 import { statsAtLevel } from '../core/leveling';
 import { CLASSES, PROMOTIONS, PROMOTION_LEVEL, WEAPONS, WEAPON_UPGRADES } from '../data/gamedata';
 import { CHARACTERS, characterById } from '../data/characters';
+import { randomBossId } from '../data/encounters';
 import { KEYS, storage } from '../save/storage';
 
 // ---------- Profil (méta-progression entre les runs) ----------
@@ -57,6 +58,8 @@ export interface RunState {
   gold: number;
   /** Sceaux de maître en stock (promotion au niveau 10). */
   seals: number;
+  /** Boss de cette run (voir BOSSES dans encounters.ts). */
+  bossId?: string;
 }
 
 export function loadRun(): RunState | null {
@@ -65,6 +68,7 @@ export function loadRun(): RunState | null {
   // Compatibilité avec les sauvegardes d'avant les niveaux / l'or.
   run.gold ??= 0;
   run.seals ??= 0;
+  run.bossId ??= randomBossId();
   for (const r of run.roster) {
     r.level ??= 1;
     r.xp ??= 0;
@@ -165,6 +169,7 @@ export function startRun(charIds: string[]): RunState {
     roster,
     gold: START_GOLD,
     seals: 0,
+    bossId: randomBossId(),
   };
   const profile = loadProfile();
   profile.runsPlayed++;

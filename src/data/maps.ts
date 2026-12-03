@@ -154,6 +154,93 @@ FPP~~~~~~~~~~PFP
     bossSpawn: { x: 8, y: 2 },
   },
 
+  ow3: {
+    id: 'ow3',
+    name: 'La plaine',
+    image: 'map-ow3',
+    layout: `
+PFFPFPFFMPFPPFPP
+PPPFPFFFPMMPPPFF
+FPFFFPFPWWWPFPPP
+PPPFFPPFWWWPMMPF
+PPPPFPMPPRPPPMPP
+PPPPMPPMMRRRRPMM
+PPPPMPPPMRRPRRRP
+PPPPPPTMPRRPPTRP
+FFPHMFPMPRFPMPPM
+FFFPMMPPPFPMPMMP
+PFPPFFPPPPMPTTPP
+FFPPPPPRRMPPWWPF
+FPTFPPPRPMPPWWPF
+PFPPHPPRRFRRRPPP
+FPPHPPRRRRRTPFPM
+FFFPPTPFPPPRPPMM
+`.trim(),
+    playerSpawns: [
+      { x: 1, y: 12 },
+      { x: 0, y: 13 },
+      { x: 2, y: 13 },
+      { x: 2, y: 11 },
+      { x: 3, y: 11 },
+    ],
+    enemySpawns: [
+      { x: 9, y: 5 },
+      { x: 12, y: 5 },
+      { x: 14, y: 6 },
+      { x: 11, y: 4 },
+      { x: 13, y: 7 },
+      { x: 6, y: 7 },
+      { x: 10, y: 7 },
+      { x: 9, y: 8 },
+      { x: 12, y: 9 },
+      { x: 14, y: 3 },
+    ],
+    bossSpawn: { x: 13, y: 7 },
+  },
+
+  ow11: {
+    id: 'ow11',
+    name: 'Les remparts',
+    image: 'map-ow11',
+    layout: `
+FPPWWWPPMFMMMMM
+PPPWWWPTMPMMMMM
+RRRWTWPPPPPMMMM
+PTRPPRRPPFPMMPM
+MPPFPPPTPMMPFPP
+PMMPPMMPPPPPPPF
+PPPMMMPFPPPWWWP
+PPPPFFPPPMMWWWP
+PPPPPPPPPPPWRWP
+PPPWWWPPPPPPPPF
+PPPWWWPPPPHPPFP
+FPPWRWPPFPPPPPM
+PHFPPPPPPPPPMMM
+PPPPPPPPFPMMPMM
+PPPPPFPPMMMPMPM
+`.trim(),
+    playerSpawns: [
+      { x: 0, y: 13 },
+      { x: 1, y: 13 },
+      { x: 2, y: 13 },
+      { x: 1, y: 14 },
+      { x: 3, y: 13 },
+    ],
+    enemySpawns: [
+      { x: 6, y: 3 },
+      { x: 8, y: 3 },
+      { x: 9, y: 5 },
+      { x: 12, y: 5 },
+      { x: 10, y: 6 },
+      { x: 7, y: 7 },
+      { x: 9, y: 8 },
+      { x: 12, y: 9 },
+      { x: 13, y: 4 },
+      { x: 6, y: 1 },
+    ],
+    bossSpawn: { x: 6, y: 3 },
+  },
+
   castle5: {
     id: 'castle5',
     name: 'La salle du trône',
@@ -197,7 +284,7 @@ WWWWWPPPPPWWWWWWWWW
 };
 
 /** Cartes utilisées pour les nœuds combat/élite ; le boss a la sienne. */
-export const BATTLE_MAP_IDS = ['ow12', 'town5', 'ow20'];
+export const BATTLE_MAP_IDS = ['ow12', 'town5', 'ow20', 'ow3', 'ow11'];
 export const BOSS_MAP_ID = 'castle5';
 
 export function mapById(id: string): MapDef {

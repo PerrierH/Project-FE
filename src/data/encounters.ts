@@ -21,6 +21,71 @@ const TEMPLATES: EnemyTemplate[] = [
   { name: 'Cavalier', klassKey: 'cavalier', weaponKey: 'ironLance', stats: { hp: 22, str: 6, skl: 4, spd: 5, def: 6, lck: 0 } },
 ];
 
+/** Ennemis plus rares, qui apparaissent à partir du 3e étage. */
+const ADVANCED_TEMPLATES: EnemyTemplate[] = [
+  { name: 'Voleur', klassKey: 'thief', weaponKey: 'ironSword', stats: { hp: 19, str: 4, skl: 7, spd: 10, def: 2, lck: 2 } },
+  { name: 'Héros', klassKey: 'hero', weaponKey: 'steelSword', stats: { hp: 26, str: 7, skl: 7, spd: 6, def: 6, lck: 1 } },
+  { name: 'Cavalier wyverne', klassKey: 'wyvern', weaponKey: 'steelLance', stats: { hp: 26, str: 8, skl: 5, spd: 6, def: 7, lck: 0 } },
+];
+
+/** Unités promues (★) : une par combat d'élite. */
+const ELITE_TEMPLATES: EnemyTemplate[] = [
+  { name: 'Général', klassKey: 'general', weaponKey: 'steelLance', stats: { hp: 32, str: 9, skl: 5, spd: 3, def: 11, lck: 0 } },
+  { name: 'Berserker', klassKey: 'berserker', weaponKey: 'steelAxe', stats: { hp: 34, str: 11, skl: 5, spd: 7, def: 4, lck: 0 } },
+  { name: 'Maître d\'armes', klassKey: 'swordmaster', weaponKey: 'silverEdge', stats: { hp: 27, str: 8, skl: 11, spd: 13, def: 4, lck: 3 } },
+  { name: 'Tireur d\'élite', klassKey: 'sniper', weaponKey: 'steelBow', stats: { hp: 26, str: 8, skl: 10, spd: 8, def: 5, lck: 2 } },
+  { name: 'Paladin', klassKey: 'paladin', weaponKey: 'steelLance', stats: { hp: 30, str: 9, skl: 7, spd: 8, def: 8, lck: 1 } },
+];
+
+export interface BossDef {
+  id: string;
+  title: string;
+  template: EnemyTemplate;
+  /** Bonus de PV par rapport au gabarit. */
+  extraHp: number;
+  /** Indices dans TEMPLATES de l'escorte. */
+  retinue: number[];
+}
+
+export const BOSSES: BossDef[] = [
+  {
+    id: 'blademaster',
+    title: 'Chef de guerre',
+    template: { name: 'Chef de guerre', klassKey: 'swordmaster', weaponKey: 'silverEdge', stats: { hp: 30, str: 10, skl: 12, spd: 13, def: 6, lck: 4 } },
+    extraHp: 8,
+    retinue: [0, 1, 3, 5],
+  },
+  {
+    id: 'general',
+    title: 'Général Bastion',
+    template: { name: 'Général Bastion', klassKey: 'general', weaponKey: 'steelLance', stats: { hp: 38, str: 11, skl: 6, spd: 4, def: 14, lck: 1 } },
+    extraHp: 6,
+    retinue: [0, 0, 3, 3],
+  },
+  {
+    id: 'warlord',
+    title: 'Seigneur Brutus',
+    template: { name: 'Seigneur Brutus', klassKey: 'berserker', weaponKey: 'steelAxe', stats: { hp: 42, str: 14, skl: 6, spd: 8, def: 6, lck: 1 } },
+    extraHp: 8,
+    retinue: [1, 1, 2, 5],
+  },
+  {
+    id: 'marksman',
+    title: 'Tireur royal',
+    template: { name: 'Tireur royal', klassKey: 'sniper', weaponKey: 'steelBow', stats: { hp: 32, str: 10, skl: 13, spd: 10, def: 7, lck: 3 } },
+    extraHp: 8,
+    retinue: [3, 3, 0, 5],
+  },
+];
+
+export function randomBossId(): string {
+  return BOSSES[Math.floor(Math.random() * BOSSES.length)].id;
+}
+
+export function bossById(id: string | undefined): BossDef {
+  return BOSSES.find((b) => b.id === id) ?? BOSSES[0];
+}
+
 function makeEnemy(t: EnemyTemplate, boost: number, x: number, y: number, name?: string): Unit {
   return {
     id: `e${enemyId++}`,
@@ -48,25 +113,32 @@ function makeEnemy(t: EnemyTemplate, boost: number, x: number, y: number, name?:
 }
 
 /** Génère la composition ennemie selon le type de nœud, l'étage et la carte. */
-export function generateEnemies(type: NodeType, floor: number, map: MapDef): Unit[] {
+export function generateEnemies(type: NodeType, floor: number, map: MapDef, bossId?: string): Unit[] {
   const spawns = [...map.enemySpawns];
   const take = (): { x: number; y: number } => spawns.shift() ?? map.bossSpawn;
   const rand = <T,>(arr: T[]): T => arr[Math.floor(Math.random() * arr.length)];
 
   if (type === 'boss') {
-    const boss = makeEnemy(TEMPLATES[4], 5, map.bossSpawn.x, map.bossSpawn.y, 'Chef de guerre');
-    boss.stats.hp += 10;
+    const def = bossById(bossId);
+    const boss = makeEnemy(def.template, 5, map.bossSpawn.x, map.bossSpawn.y);
+    boss.stats.hp += def.extraHp;
     boss.currentHp = boss.stats.hp;
-    const retinue = [0, 1, 3, 5].map((i) => makeEnemy(TEMPLATES[i], 3, take().x, take().y));
+    const retinue = def.retinue.map((i) => {
+      const s = take();
+      return makeEnemy(TEMPLATES[i], 3, s.x, s.y);
+    });
     return [boss, ...retinue];
   }
 
   const boost = type === 'elite' ? floor + 2 : floor;
   const count = Math.min(3 + Math.floor(floor / 2) + (type === 'elite' ? 1 : 0), spawns.length);
+  const pool = floor >= 2 ? [...TEMPLATES, ...ADVANCED_TEMPLATES] : TEMPLATES;
   const units: Unit[] = [];
   for (let i = 0; i < count; i++) {
     const s = take();
-    units.push(makeEnemy(rand(TEMPLATES), boost, s.x, s.y));
+    // Un combat d'élite compte toujours une unité promue.
+    const template = type === 'elite' && i === 0 ? rand(ELITE_TEMPLATES) : rand(pool);
+    units.push(makeEnemy(template, boost, s.x, s.y));
   }
   return units;
 }

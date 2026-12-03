@@ -31,7 +31,7 @@ npm run dev     # → http://localhost:5173
 - **XP et niveaux** : chaque combat rapporte de l'XP (plus si l'ennemi est plus haut niveau, bonus pour un kill) ; 100 XP = 1 niveau (max 20). Les stats montent au hasard selon les **croissances de la classe** (`growths` dans [gamedata.ts](./src/data/gamedata.ts), logique dans [leveling.ts](./src/core/leveling.ts))
 - **Boutique** : dépense l'or en objets de soin, bonus de stats permanents ou parchemins d'XP ([shop.ts](./src/data/shop.ts))
 - **Événements** : dilemmes à choix (fontaine, coffre piégé, maître d'armes, autel) dans [events.ts](./src/data/events.ts)
-- **Promotion** : au niveau 10, un personnage peut utiliser un **🎖 Sceau de maître** (boutique 120 or, ou garanti en battant une unité d'élite) depuis le roster de la carte (« ⭐ Promouvoir ») : classe avancée (ex. Lord → Great Lord), bonus de stats, arme améliorée, niveau remis à 1, ★ en combat. Données dans `PROMOTIONS` / `WEAPON_UPGRADES` de [gamedata.ts](./src/data/gamedata.ts)
+- **Promotion** : au niveau 10, un personnage peut utiliser un **🎖 Sceau de maître** (boutique 120 or, ou garanti en battant une unité d'élite) depuis le menu d'unité en combat ou le roster de la carte (« ⭐ Promouvoir », sprite de classe avancée) : classe avancée (ex. Lord → Great Lord), bonus de stats, arme améliorée, niveau remis à 1, ★ en combat. Données dans `PROMOTIONS` / `WEAPON_UPGRADES` de [gamedata.ts](./src/data/gamedata.ts)
 - **Recrutement** : un voyageur (parmi les persos non choisis) rejoint l'équipe à un niveau proche de la moyenne ; équipe limitée à 5, il faut alors remplacer un membre
 
 ## Sauvegarde
