@@ -21,6 +21,15 @@ const TRIANGLE_DMG = 1;
 const TRIANGLE_HIT = 15;
 const DOUBLE_THRESHOLD = 4;
 
+/** Les arcs sont efficaces contre les unités volantes : puissance de l'arme triplée. */
+export function isEffective(attacker: Unit, defender: Unit): boolean {
+  return attacker.weapon.type === 'bow' && defender.klass.moveType === 'flying';
+}
+
+function attackMight(attacker: Unit, defender: Unit): number {
+  return attacker.weapon.might * (isEffective(attacker, defender) ? 3 : 1);
+}
+
 export function canCounterAttack(defender: Unit, attacker: Unit): boolean {
   const dist = manhattan(defender, attacker);
   return dist >= defender.weapon.minRange && dist <= defender.weapon.maxRange;
@@ -31,7 +40,7 @@ export function forecast(map: GameMap, attacker: Unit, defender: Unit): CombatFo
   const tri = weaponTriangle(attacker.weapon.type, defender.weapon.type);
   const defTerrain = terrainAt(map, defender.x, defender.y);
 
-  const atkPower = attacker.stats.str + attacker.weapon.might + tri * TRIANGLE_DMG;
+  const atkPower = attacker.stats.str + attackMight(attacker, defender) + tri * TRIANGLE_DMG;
   const damage = Math.max(0, atkPower - (defender.stats.def + defTerrain.defBonus));
 
   const hitRate = attacker.weapon.hit + attacker.stats.skl * 2 + attacker.stats.lck;

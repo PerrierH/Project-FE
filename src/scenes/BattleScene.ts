@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import type { Item, Unit } from '../core/types';
 import type { GameMap } from '../core/grid';
 import { attackRange, inBounds, manhattan, movementRange, pathTo, terrainAt } from '../core/grid';
-import { forecast, resolveCombat } from '../core/combat';
+import { forecast, isEffective, resolveCombat } from '../core/combat';
 import { XP_PER_LEVEL, describeGains, grantXp, xpForFight } from '../core/leveling';
 import { decideAction } from '../core/ai';
 import { createMap, mapById } from '../data/maps';
@@ -360,7 +360,7 @@ export class BattleScene extends Phaser.Scene {
       this.forecastText.setText(
         [
           `⚔ ${me.name} attaque ${unit.name}`,
-          `Dégâts ${f.damage}${f.doubles ? ' ×2' : ''}  Préc. ${f.hit}%  Crit. ${f.crit}%`,
+          `Dégâts ${f.damage}${f.doubles ? ' ×2' : ''}${isEffective(me, unit) ? ' (efficace !)' : ''}  Préc. ${f.hit}%  Crit. ${f.crit}%`,
           counter
             ? `Riposte : ${counter.damage}${counter.doubles ? ' ×2' : ''} dégâts à ${counter.hit}%`
             : 'Pas de riposte possible',
