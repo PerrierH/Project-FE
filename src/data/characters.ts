@@ -76,6 +76,38 @@ export const CHARACTERS: Character[] = [
     baseStats: { hp: 20, str: 6, skl: 7, spd: 7, def: 5, lck: 4 },
     blurb: 'Cavalier fine lame',
   },
+  {
+    id: 'roy',
+    name: 'Roy',
+    klassKey: 'lord',
+    weaponKey: 'ironSword',
+    baseStats: { hp: 21, str: 6, skl: 6, spd: 7, def: 6, lck: 6 },
+    blurb: 'Jeune lord polyvalent',
+  },
+  {
+    id: 'lyn',
+    name: 'Lyn',
+    klassKey: 'myrmidon',
+    weaponKey: 'ironSword',
+    baseStats: { hp: 18, str: 5, skl: 8, spd: 10, def: 3, lck: 5 },
+    blurb: 'Lame vive, esquive tout',
+  },
+  {
+    id: 'hector',
+    name: 'Hector',
+    klassKey: 'fighter',
+    weaponKey: 'ironAxe',
+    baseStats: { hp: 27, str: 9, skl: 4, spd: 4, def: 5, lck: 2 },
+    blurb: 'Hache lourde, robuste',
+  },
+  {
+    id: 'rebecca',
+    name: 'Rebecca',
+    klassKey: 'archer',
+    weaponKey: 'ironBow',
+    baseStats: { hp: 17, str: 5, skl: 8, spd: 8, def: 3, lck: 6 },
+    blurb: 'Tireuse précise, anti-volants',
+  },
 ];
 
 export function characterById(id: string): Character {

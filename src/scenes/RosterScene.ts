@@ -34,7 +34,7 @@ export class RosterScene extends Phaser.Scene {
       .setOrigin(0.5);
 
     const top = 120;
-    const rowH = 58;
+    const rowH = 46;
     CHARACTERS.forEach((c, i) => {
       const y = top + i * rowH;
       const klass = CLASSES[c.klassKey];
@@ -46,15 +46,15 @@ export class RosterScene extends Phaser.Scene {
         .setInteractive({ useHandCursor: true });
       this.rows.set(c.id, row);
 
-      const sprite = this.add.sprite(70, y + 10, klass.sprite).setOrigin(0.5, 1).setScale(2.4);
+      const sprite = this.add.sprite(70, y + 8, klass.sprite).setOrigin(0.5, 1).setScale(klass.frameH === 32 ? 1.3 : 2);
       sprite.play(`${klass.sprite}-idle`);
 
-      this.add.text(105, y - 18, `${c.name} — ${klass.name}`, {
-        fontSize: '16px',
+      this.add.text(105, y - 16, `${c.name} — ${klass.name}`, {
+        fontSize: '15px',
         fontStyle: 'bold',
         color: '#e8ecff',
       });
-      this.add.text(105, y + 2, `${weapon.name} · ${c.blurb}`, { fontSize: '12px', color: '#8899bb' });
+      this.add.text(105, y + 2, `${weapon.name} · ${c.blurb}`, { fontSize: '11px', color: '#8899bb' });
       this.add.text(
         width - 330,
         y - 9,
