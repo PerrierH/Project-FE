@@ -12,6 +12,18 @@ npm run dev     # → http://localhost:5173
 
 ## Contrôles
 
+### Éditeur de terrains (développement)
+
+Avec `npm run dev`, ouvrir [l'éditeur](http://localhost:5173/map-editor.html).
+Choisir une carte et un terrain, puis cliquer les cases pour les peindre.
+L'éditeur propose une annulation, un retour au pattern source et la sauvegarde
+automatique des brouillons dans le navigateur, séparée des sauvegardes du jeu.
+Copier le pattern ou exporter les six cartes en JSON pour reporter les corrections
+dans les `layout` de [maps.ts](./src/data/maps.ts) : les brouillons ne modifient pas
+directement le jeu. Les liens `breakOpens` des obstacles cassables restent à configurer dans le code.
+
+### En jeu
+
 - **Clic gauche** sur une unité bleue : la sélectionner (portée de déplacement en bleu, d'attaque en rouge)
 - **Clic gauche** sur une case bleue : s'y déplacer
 - Après déplacement : **clic sur un ennemi encadré** pour attaquer, clic ailleurs pour attendre
@@ -50,6 +62,7 @@ SQLite/Postgres) sans toucher au code du jeu.
 - Carte de bataille : rendu GBA « Overworld 12 » (FE-Repo, voir [CREDITS.md](./CREDITS.md)) avec rivière, pont-goulot et villages
 - Portée de déplacement (Dijkstra) et portée d'arme (épées/lances/haches à 1, arcs à 2)
 - **Triangle des armes** : épée > hache > lance > épée (±1 dégât, ±15 précision)
+- **Efficacité** : toutes les lances contre les montures terrestres, toutes les haches contre les armures et tous les arcs contre les volants triplent la puissance de l'arme (pas les dégâts totaux). Valable aussi pour les ennemis et les ripostes ; indiqué dans la prévision de combat.
 - Combat complet : précision, critiques (×3), **contre-attaques**, **doubles** (vitesse +4)
 - Phases joueur/ennemi, IA ennemie (cherche la meilleure cible, sinon avance)
 - Permadeath, victoire (tous les ennemis vaincus) / défaite (le Lord meurt)

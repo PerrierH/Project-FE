@@ -362,7 +362,7 @@ export class BattleScene extends Phaser.Scene {
           `⚔ ${me.name} attaque ${unit.name}`,
           `Dégâts ${f.damage}${f.doubles ? ' ×2' : ''}${isEffective(me, unit) ? ' (efficace !)' : ''}  Préc. ${f.hit}%  Crit. ${f.crit}%`,
           counter
-            ? `Riposte : ${counter.damage}${counter.doubles ? ' ×2' : ''} dégâts à ${counter.hit}%`
+            ? `Riposte : ${counter.damage}${counter.doubles ? ' ×2' : ''}${isEffective(unit, me) ? ' (efficace !)' : ''} dégâts à ${counter.hit}%`
             : 'Pas de riposte possible',
           `PV : ${unit.name} ${unit.currentHp}→${defAfter}  ·  ${me.name} ${me.currentHp}→${atkAfter}`,
         ].join('\n'),

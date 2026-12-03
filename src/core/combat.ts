@@ -33,9 +33,14 @@ export function resistance(unit: Pick<Unit, 'klass' | 'stats'>): number {
   return Math.floor(unit.stats.def / 2) + (unit.klass.resBonus ?? 0);
 }
 
-/** Les arcs sont efficaces contre les unités volantes : puissance de l'arme triplée. */
+/** Efficacité selon le type de cible : puissance de l'arme triplée. */
 export function isEffective(attacker: Unit, defender: Unit): boolean {
-  return attacker.weapon.type === 'bow' && defender.klass.moveType === 'flying';
+  switch (attacker.weapon.type) {
+    case 'bow': return defender.klass.moveType === 'flying';
+    case 'lance': return defender.klass.moveType === 'mounted';
+    case 'axe': return defender.klass.moveType === 'armor';
+    default: return false;
+  }
 }
 
 function attackMight(attacker: Unit, defender: Unit): number {
