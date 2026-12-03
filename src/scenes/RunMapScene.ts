@@ -59,7 +59,7 @@ export class RunMapScene extends Phaser.Scene {
     }
     this.run = run;
 
-    // Un combat entamé doit être terminé : on le relance directement.
+    // Un combat entamé doit être terminé : on reprend son dernier état sauvegardé.
     if (run.pendingNodeId) {
       this.launchBattle(nodeById(run, run.pendingNodeId));
       return;
@@ -260,6 +260,21 @@ export class RunMapScene extends Phaser.Scene {
   }
 
   private launchBattle(node: RunNode): void {
+    const snapshot = this.run.battle;
+    if (snapshot) {
+      if (snapshot.nodeId !== node.id || (node.mapId && snapshot.mapId !== node.mapId)) {
+        throw new Error('La sauvegarde du combat ne correspond pas au nœud en cours.');
+      }
+      this.scene.start('battle', {
+        players: [],
+        enemies: [],
+        nodeType: node.type,
+        mapId: snapshot.mapId,
+        floor: node.floor,
+        snapshot,
+      });
+      return;
+    }
     // Le boss a sa carte (salle du trône) ; les autres combats tirent au sort.
     if (node.type !== 'boss' && !node.mapId) {
       node.mapId = randomBattleMapId();

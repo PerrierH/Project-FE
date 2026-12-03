@@ -1,4 +1,5 @@
 import type { Item, Stats, Unit, UnitClass, Weapon } from '../core/types';
+import type { GameMap } from '../core/grid';
 import { statsAtLevel } from '../core/leveling';
 import { CLASSES, PROMOTIONS, PROMOTION_LEVEL, WEAPONS, WEAPON_UPGRADES } from '../data/gamedata';
 import { CHARACTERS, characterById } from '../data/characters';
@@ -51,11 +52,24 @@ export interface RosterUnit {
   promoted?: boolean;
 }
 
+export interface BattleState {
+  nodeId: string;
+  mapId: string;
+  map: GameMap;
+  units: Unit[];
+  turn: number;
+  side: 'player' | 'enemy';
+  /** Déplacement encore annulable : le menu sera rouvert à la reprise. */
+  pendingMove?: { unitId: string; origin: { x: number; y: number } };
+  logs: string[];
+}
+
 export interface RunState {
   nodes: RunNode[];
   currentNodeId: string | null; // null = départ (étage 0 accessible)
   /** Nœud de combat entamé mais pas encore gagné (anti-fuite par rechargement). */
   pendingNodeId?: string | null;
+  battle?: BattleState;
   roster: RosterUnit[];
   gold: number;
   /** Sceaux de maître en stock (promotion au niveau 10). */

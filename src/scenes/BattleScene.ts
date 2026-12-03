@@ -4,12 +4,13 @@ import type { GameMap } from '../core/grid';
 import { attackRange, inBounds, manhattan, movementRange, pathTo, terrainAt } from '../core/grid';
 import { forecast, healAmount, isEffective, resolveCombat } from '../core/combat';
 import { XP_PER_LEVEL, describeGains, grantXp, xpForFight } from '../core/leveling';
+import type { LevelUp } from '../core/leveling';
 import { decideAction } from '../core/ai';
 import { createMap, mapById } from '../data/maps';
 import type { MapDef } from '../data/maps';
 import { WALK_SPRITES, ensureAnimations, preloadAssets } from '../ui/helpers';
 import { showStatSheet } from '../ui/statSheet';
-import type { NodeType } from '../run/run';
+import type { BattleState, NodeType, RunState } from '../run/run';
 import {
   addStats,
   applyBattleOutcome,
@@ -38,6 +39,7 @@ export interface BattleSetup {
   nodeType: NodeType;
   mapId: string;
   floor: number;
+  snapshot?: BattleState;
 }
 
 type Phase =
@@ -55,6 +57,7 @@ export class BattleScene extends Phaser.Scene {
   private units: Unit[] = [];
   private phase: Phase = { kind: 'idle' };
   private turn = 1;
+  private side: BattleState['side'] = 'player';
 
   private tileLayer!: Phaser.GameObjects.Graphics;
   private crackMarks = new Map<string, Phaser.GameObjects.Rectangle>();
@@ -84,14 +87,16 @@ export class BattleScene extends Phaser.Scene {
     ensureAnimations(this);
 
     this.mapDef = mapById(data.mapId);
-    this.map = createMap(this.mapDef);
+    this.map = data.snapshot?.map ?? createMap(this.mapDef);
     // Adapte le canvas aux dimensions de la carte.
     this.scale.resize(this.map.width * TILE, this.map.height * TILE + UI_HEIGHT);
-    this.units = [...data.players, ...data.enemies];
+    this.units = data.snapshot?.units ?? [...data.players, ...data.enemies];
     this.nodeType = data.nodeType;
     this.floor = data.floor;
     this.phase = { kind: 'idle' };
-    this.turn = 1;
+    this.turn = data.snapshot?.turn ?? 1;
+    this.side = data.snapshot?.side ?? 'player';
+    this.hoverTile = { x: -1, y: -1 };
     this.menu = null;
     this.unitSprites.clear();
 
@@ -99,11 +104,47 @@ export class BattleScene extends Phaser.Scene {
     this.drawMap();
     this.highlightLayer = this.add.graphics();
 
-    for (const unit of this.units) this.createUnitSprite(unit);
+    for (const unit of this.units) {
+      if (unit.currentHp > 0) this.createUnitSprite(unit);
+    }
 
     this.createUi();
+    this.logLines = data.snapshot?.logs ?? [];
+    this.logText.setText(this.logLines.join('\n'));
     this.setupInput();
+    if (this.checkGameEnd()) return;
+    if (this.side === 'enemy') {
+      this.startEnemyTurn();
+      return;
+    }
+    if (data.snapshot?.pendingMove) {
+      const { unitId, origin } = data.snapshot.pendingMove;
+      const unit = this.units.find((u) => u.id === unitId && u.team === 'player' && u.currentHp > 0 && !u.hasActed);
+      if (!unit) throw new Error('Unité du déplacement sauvegardé introuvable.');
+      this.openActionMenu(unit, origin, this.enemiesInWeaponRange(unit));
+      return;
+    }
+    this.saveBattle();
     this.showBanner(`Tour ${this.turn} — Phase joueur`, 0x4da6ff);
+  }
+
+  private saveBattle(run: RunState | null = loadRun()): void {
+    if (!run?.pendingNodeId) throw new Error('Impossible de sauvegarder un combat sans nœud actif.');
+    const pendingMove = this.phase.kind === 'menu'
+      ? { unitId: this.phase.unit.id, origin: { ...this.phase.origin } }
+      : undefined;
+    const playersRemaining = this.units.some((u) => u.team === 'player' && u.currentHp > 0 && !u.hasActed);
+    run.battle = {
+      nodeId: run.pendingNodeId,
+      mapId: this.mapDef.id,
+      map: this.map,
+      units: this.units,
+      turn: this.turn,
+      side: this.side === 'enemy' || !playersRemaining ? 'enemy' : 'player',
+      pendingMove,
+      logs: [...this.logLines],
+    };
+    saveRun(run);
   }
 
   // ---------- Rendu ----------
@@ -326,6 +367,7 @@ export class BattleScene extends Phaser.Scene {
     unit.y = origin.y;
     this.syncUnitSprite(unit);
     this.phase = { kind: 'idle' };
+    this.saveBattle();
     this.trySelectUnit(unit.x, unit.y);
   }
 
@@ -499,6 +541,7 @@ export class BattleScene extends Phaser.Scene {
 
   private openActionMenu(unit: Unit, origin: { x: number; y: number }, targets: Unit[]): void {
     this.phase = { kind: 'menu', unit, origin, targets };
+    this.saveBattle();
     this.highlightLayer.clear();
     this.drawHighlights();
 
@@ -607,8 +650,6 @@ export class BattleScene extends Phaser.Scene {
     r.level = unit.level;
     r.xp = unit.xp;
     const message = promote(run, r);
-    saveRun(run);
-
     unit.klass = rosterClass(r);
     unit.weapon = rosterWeapon(r);
     unit.stats = addStats(r.stats, bonus);
@@ -620,7 +661,7 @@ export class BattleScene extends Phaser.Scene {
 
     this.addLog(`⭐ ${message}`);
     this.floatText(unit, '⭐ PROMOTION !', '#ffdd55', 18);
-    this.finishAction(unit);
+    this.finishAction(unit, run);
   }
 
   private openItemMenu(unit: Unit, origin: { x: number; y: number }, targets: Unit[]): void {
@@ -649,6 +690,7 @@ export class BattleScene extends Phaser.Scene {
 
   private healAlly(unit: Unit, ally: Unit): void {
     this.closeMenu();
+    this.phase = { kind: 'busy' };
     const healed = Math.min(healAmount(unit), ally.stats.hp - ally.currentHp);
     ally.currentHp += healed;
     this.addLog(`💚 ${unit.name} soigne ${ally.name} : +${healed} PV`);
@@ -660,6 +702,8 @@ export class BattleScene extends Phaser.Scene {
     }
     const gain = Math.round(40 * relicXpMultiplier(loadRun()));
     const ups = grantXp(unit, unit.klass.growths, gain);
+    unit.hasActed = true;
+    this.saveBattle();
     this.floatText(unit, `+${gain} XP`, '#88ccff', 14, 14);
     for (const up of ups) {
       this.addLog(`✨ ${unit.name} passe niv. ${up.level} : ${describeGains(up.gains)}`);
@@ -691,16 +735,11 @@ export class BattleScene extends Phaser.Scene {
     this.tweens.add({ targets: text, y: text.y - 24, alpha: 0, duration: 900, onComplete: () => text.destroy() });
   }
 
-  /** Donne de l'XP à l'unité joueur engagée dans le combat (si elle a survécu). */
-  private awardXp(attacker: Unit, defender: Unit, onDone: () => void): void {
-    const player = attacker.team === 'player' ? attacker : defender;
-    const foe = player === attacker ? defender : attacker;
-    if (player.team !== 'player' || player.currentHp <= 0) {
+  private showBattleXp(player: Unit, gain: number, ups: LevelUp[], onDone: () => void): void {
+    if (gain === 0) {
       onDone();
       return;
     }
-    const gain = Math.round(xpForFight(player.level, foe.level, foe.currentHp <= 0) * relicXpMultiplier(loadRun()));
-    const ups = grantXp(player, player.klass.growths, gain);
     this.floatText(player, `+${gain} XP`, '#88ccff', 14, 14);
     if (ups.length === 0) {
       onDone();
@@ -714,13 +753,14 @@ export class BattleScene extends Phaser.Scene {
     this.time.delayedCall(1100, onDone);
   }
 
-  private finishAction(unit: Unit): void {
+  private finishAction(unit: Unit, run?: RunState): void {
     this.closeMenu();
     unit.hasActed = true;
     this.syncUnitSprite(unit);
     this.highlightLayer.clear();
     this.phase = { kind: 'idle' };
     this.updateTurnText();
+    this.saveBattle(run);
 
     if (this.checkGameEnd()) return;
 
@@ -738,12 +778,21 @@ export class BattleScene extends Phaser.Scene {
 
   private playCombat(attacker: Unit, defender: Unit, onDone: () => void): void {
     const strikes = resolveCombat(this.map, attacker, defender);
+    const player = attacker.team === 'player' ? attacker : defender;
+    const foe = player === attacker ? defender : attacker;
+    const gain = player.team === 'player' && player.currentHp > 0
+      ? Math.round(xpForFight(player.level, foe.level, foe.currentHp <= 0) * relicXpMultiplier(loadRun()))
+      : 0;
+    const ups = gain > 0 ? grantXp(player, player.klass.growths, gain) : [];
+    // Résultat et XP sont validés ensemble avant les animations : recharger ne relance pas les dés.
+    attacker.hasActed = true;
+    this.saveBattle();
     let i = 0;
     const playNext = (): void => {
       if (i >= strikes.length) {
         this.syncUnitSprite(attacker);
         this.syncUnitSprite(defender);
-        this.awardXp(attacker, defender, onDone);
+        this.showBattleXp(player, gain, ups, onDone);
         return;
       }
       const strike = strikes[i++];
@@ -951,9 +1000,11 @@ export class BattleScene extends Phaser.Scene {
   // ---------- Tour ennemi ----------
 
   private startEnemyTurn(): void {
+    this.side = 'enemy';
     this.phase = { kind: 'enemyTurn' };
+    this.saveBattle();
     this.showBanner(`Tour ${this.turn} — Phase ennemie`, 0xcc2222, () => {
-      const enemies = this.units.filter((u) => u.team === 'enemy' && u.currentHp > 0);
+      const enemies = this.units.filter((u) => u.team === 'enemy' && u.currentHp > 0 && !u.hasActed);
       this.runEnemyActions(enemies, 0);
     });
   }
@@ -977,9 +1028,12 @@ export class BattleScene extends Phaser.Scene {
       this.syncUnitSprite(enemy);
       if (decision.target && decision.target.currentHp > 0) {
         this.playCombat(enemy, decision.target, () => {
+          this.saveBattle();
           this.time.delayedCall(200, () => this.runEnemyActions(enemies, index + 1));
         });
       } else {
+        enemy.hasActed = true;
+        this.saveBattle();
         this.time.delayedCall(120, () => this.runEnemyActions(enemies, index + 1));
       }
     });
@@ -999,13 +1053,16 @@ export class BattleScene extends Phaser.Scene {
     }
     for (const u of this.units) this.syncUnitSprite(u);
     this.phase = { kind: 'idle' };
+    this.side = 'player';
     this.updateTurnText();
+    this.saveBattle();
     this.showBanner(`Tour ${this.turn} — Phase joueur`, 0x4da6ff);
   }
 
   // ---------- Fin de partie ----------
 
   private checkGameEnd(): boolean {
+    if (this.phase.kind === 'gameOver') return true;
     const lordDead = this.units.some((u) => u.isLord && u.currentHp <= 0);
     const playersAlive = this.units.some((u) => u.team === 'player' && u.currentHp > 0);
     const enemiesAlive = this.units.some((u) => u.team === 'enemy' && u.currentHp > 0);
@@ -1028,6 +1085,7 @@ export class BattleScene extends Phaser.Scene {
     if (victory && run) {
       applyBattleOutcome(run, this.units.filter((u) => u.team === 'player'));
       run.pendingNodeId = null;
+      delete run.battle;
       const profile = loadProfile();
       profile.battlesWon++;
 
