@@ -77,4 +77,4 @@ ennemis (voir [CREDITS.md](./CREDITS.md)).
 2. **Méta-progression** : déblocage de personnages du casernement entre les runs
 3. **Plus de cartes** (le pack en contient 76) et plus d'événements
 4. **Backend + comptes** : implémenter `SaveStorage` côté serveur (Node + SQLite)
-5. Animations walk/combat, portraits, sons
+5. Animations de marche pour les classes promues (le reste est fait : lord, cavalier, fighter, archer, myrmidon, soldier, brigand), animations de combat, portraits, sons

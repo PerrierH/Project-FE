@@ -7,7 +7,7 @@ import { XP_PER_LEVEL, describeGains, grantXp, xpForFight } from '../core/leveli
 import { decideAction } from '../core/ai';
 import { createMap, mapById } from '../data/maps';
 import type { MapDef } from '../data/maps';
-import { ensureAnimations, preloadAssets } from '../ui/helpers';
+import { WALK_SPRITES, ensureAnimations, preloadAssets } from '../ui/helpers';
 import { showStatSheet } from '../ui/statSheet';
 import type { NodeType } from '../run/run';
 import {
@@ -815,22 +815,40 @@ export class BattleScene extends Phaser.Scene {
     const points = path.slice(1).map((p) => ({ x: p.x * TILE + TILE / 2, y: p.y * TILE + TILE / 2 }));
     const body = this.bodyOf(unit);
     const baseY = body?.y ?? 0;
+    const variant = unit.team === 'enemy' ? `${unit.klass.sprite}-enemy` : unit.klass.sprite;
+    const walkKey = WALK_SPRITES.has(unit.klass.sprite) ? `${variant}-walk` : undefined;
     sprite.setDepth(4);
     let i = 0;
     const step = (): void => {
       if (i >= points.length) {
         sprite.setDepth(0);
-        if (body) body.y = baseY;
+        if (body) {
+          body.y = baseY;
+          if (walkKey) {
+            body.setTexture(variant);
+            body.play(`${variant}-idle`);
+          }
+        }
         this.restoreFacing(unit);
         onDone();
         return;
       }
       const p = points[i++];
-      this.faceToward(unit, p.x - sprite.x);
+      const dx = p.x - sprite.x;
+      const dy = p.y - sprite.y;
+      if (body && walkKey) {
+        // Feuille de marche : côté dessiné vers la gauche (miroir vers la droite), puis bas et haut.
+        const dir = dx !== 0 ? 'l' : dy > 0 ? 'd' : 'u';
+        body.setFlipX(dir === 'l' && dx > 0);
+        const anim = `${walkKey}-${dir}`;
+        if (body.texture.key !== walkKey || body.anims.currentAnim?.key !== anim) body.play(anim);
+      } else {
+        this.faceToward(unit, dx);
+      }
       const dust = this.add.circle(sprite.x, sprite.y + TILE * 0.4, 5, 0xddddcc, 0.6).setDepth(1);
       this.tweens.add({ targets: dust, alpha: 0, scale: 2, duration: 300, onComplete: () => dust.destroy() });
-      // Petit saut à chaque case pour donner une impression de pas.
-      if (body) this.tweens.add({ targets: body, y: baseY - 7, duration: 65, yoyo: true });
+      // Sans feuille de marche : petit saut à chaque case pour donner une impression de pas.
+      if (body && !walkKey) this.tweens.add({ targets: body, y: baseY - 7, duration: 65, yoyo: true });
       this.tweens.add({ targets: sprite, x: p.x, y: p.y, duration: 130, onComplete: step });
     };
     step();

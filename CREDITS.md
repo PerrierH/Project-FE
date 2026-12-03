@@ -33,8 +33,9 @@ Cartes du **Crap a Snap Pack v3.1** par **Aura Wolf** (rendus FE8, dossier
 - `map-ow11.png` — « Overworld 11 » (les remparts)
 - `map-castle5.png` — « Castle 5 » (la salle du trône, carte du boss)
 
-Les fichiers `*-walk.png` (déplacements animés, non encore intégrés) proviennent
-des mêmes auteurs.
+Les fichiers `*-walk.png` (déplacements animés : gauche, bas, haut, 4 images chacun)
+proviennent des mêmes auteurs. `tools/prep-walk.ps1` les rend transparents et génère
+les variantes `*-walk-enemy.png`.
 
 Usage privé / non commercial. Si le projet est publié un jour, vérifier les
 conditions de chaque auteur dans les README du FE-Repo et les créditer.

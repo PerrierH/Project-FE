@@ -2,6 +2,9 @@ import Phaser from 'phaser';
 import { CLASSES } from '../data/gamedata';
 import { MAPS } from '../data/maps';
 
+/** Classes disposant d'une feuille de marche (32×32, 4 images par direction : gauche, bas, haut). */
+export const WALK_SPRITES = new Set(['lord', 'cavalier', 'fighter', 'archer', 'myrmidon', 'soldier', 'brigand']);
+
 /** Charge toutes les textures du jeu (une seule fois, depuis la scène titre). */
 export function preloadAssets(scene: Phaser.Scene): void {
   for (const map of Object.values(MAPS)) {
@@ -16,6 +19,14 @@ export function preloadAssets(scene: Phaser.Scene): void {
     }
     if (!scene.textures.exists(`${klass.sprite}-enemy`)) {
       scene.load.spritesheet(`${klass.sprite}-enemy`, `sprites/${klass.sprite}-stand-enemy.png`, frameConfig);
+    }
+    if (WALK_SPRITES.has(klass.sprite)) {
+      for (const suffix of ['', '-enemy']) {
+        const key = `${klass.sprite}${suffix}-walk`;
+        if (!scene.textures.exists(key)) {
+          scene.load.spritesheet(key, `sprites/${klass.sprite}-walk${suffix}.png`, { frameWidth: 32, frameHeight: 32 });
+        }
+      }
     }
   }
 }
@@ -42,6 +53,19 @@ export function ensureAnimations(scene: Phaser.Scene): void {
           frameRate: 4,
           repeat: -1,
         });
+      }
+      if (WALK_SPRITES.has(klass.sprite)) {
+        const walk = `${variant}-walk`;
+        const dirs: Array<[string, number]> = [['l', 0], ['d', 4], ['u', 8]];
+        for (const [dir, first] of dirs) {
+          if (scene.anims.exists(`${walk}-${dir}`)) continue;
+          scene.anims.create({
+            key: `${walk}-${dir}`,
+            frames: scene.anims.generateFrameNumbers(walk, { start: first, end: first + 3 }),
+            frameRate: 12,
+            repeat: -1,
+          });
+        }
       }
     }
   }
