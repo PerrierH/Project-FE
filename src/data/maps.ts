@@ -15,6 +15,8 @@ export interface MapDef {
   /** Clé de texture Phaser + nom de fichier dans public/sprites/. */
   image: string;
   layout: string;
+  /** Cases rendues franchissables quand l'obstacle cassable "x,y" tombe (ex. tronc sur une rivière). */
+  breakOpens?: Record<string, Array<{ x: number; y: number }>>;
   playerSpawns: Array<{ x: number; y: number }>;
   enemySpawns: Array<{ x: number; y: number }>;
   bossSpawn: { x: number; y: number };
@@ -48,11 +50,12 @@ PPFRPPRPPP~~~~~
 PFFP~~BB~~~~~~~
 P~~~~PPRPPPPPP~
 ~~PPPPPRPPWWWP~
-PFFPPHRPFPWWWPP
+XFFPPHRPFPWWWPP
 PPFPPRRPHPWPWPP
 PPPPHRPPRPPRRPP
 PPFFPPPRRPRRPFF
 `.trim(),
+    breakOpens: { '0,9': [{ x: 0, y: 8 }] },
     playerSpawns: [
       { x: 1, y: 11 },
       { x: 0, y: 11 },

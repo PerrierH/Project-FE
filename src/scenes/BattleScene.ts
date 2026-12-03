@@ -562,6 +562,7 @@ export class BattleScene extends Phaser.Scene {
     const key = `${wall.x},${wall.y}`;
     this.crackMarks.get(key)?.destroy();
     this.crackMarks.delete(key);
+    for (const o of this.mapDef.breakOpens?.[key] ?? []) this.map.tiles[o.y][o.x] = 'bridge';
     const cx = wall.x * TILE + TILE / 2;
     const cy = wall.y * TILE + TILE / 2;
     for (let i = 0; i < 8; i++) {
