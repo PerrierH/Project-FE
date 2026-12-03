@@ -6,7 +6,9 @@ for (const def of Object.values(MAPS)) {
   const rows = def.layout.split('\n');
   const issues: string[] = [];
   if (rows.some((r) => r.length !== map.width)) issues.push('lignes de longueurs différentes');
-  const walk = (x: number, y: number) => x >= 0 && y >= 0 && x < map.width && y < map.height && TERRAIN[map.tiles[y][x]].moveCost !== Infinity;
+  // Les murs fissurés se brisent en jeu : ils comptent comme franchissables pour la connexité.
+  const walk = (x: number, y: number) =>
+    x >= 0 && y >= 0 && x < map.width && y < map.height && (map.tiles[y][x] === 'cracked' || TERRAIN[map.tiles[y][x]].moveCost !== Infinity);
   const check = (label: string, p: { x: number; y: number }) => {
     if (!walk(p.x, p.y)) issues.push(`${label} (${p.x},${p.y}) sur terrain infranchissable ou hors carte`);
   };

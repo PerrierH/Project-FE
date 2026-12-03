@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import type { Item, Unit } from '../core/types';
 import type { GameMap } from '../core/grid';
-import { attackRange, manhattan, movementRange, pathTo, terrainAt } from '../core/grid';
+import { attackRange, inBounds, manhattan, movementRange, pathTo, terrainAt } from '../core/grid';
 import { forecast, resolveCombat } from '../core/combat';
 import { XP_PER_LEVEL, describeGains, grantXp, xpForFight } from '../core/leveling';
 import { decideAction } from '../core/ai';
@@ -57,6 +57,7 @@ export class BattleScene extends Phaser.Scene {
   private turn = 1;
 
   private tileLayer!: Phaser.GameObjects.Graphics;
+  private crackMarks = new Map<string, Phaser.GameObjects.Rectangle>();
   private highlightLayer!: Phaser.GameObjects.Graphics;
   private unitSprites = new Map<string, Phaser.GameObjects.Container>();
   private infoText!: Phaser.GameObjects.Text;
@@ -118,6 +119,18 @@ export class BattleScene extends Phaser.Scene {
     }
     for (let y = 0; y <= this.map.height; y++) {
       this.tileLayer.lineBetween(0, y * TILE, this.map.width * TILE, y * TILE);
+    }
+    // Repère des murs fissurés (cassables depuis une case adjacente).
+    this.crackMarks.clear();
+    for (let y = 0; y < this.map.height; y++) {
+      for (let x = 0; x < this.map.width; x++) {
+        if (this.map.tiles[y][x] !== 'cracked') continue;
+        const mark = this.add
+          .rectangle(x * TILE + TILE / 2, y * TILE + TILE / 2, TILE - 6, TILE - 6, 0xffaa33, 0.18)
+          .setStrokeStyle(2, 0xffaa33, 0.9)
+          .setDepth(0);
+        this.crackMarks.set(`${x},${y}`, mark);
+      }
     }
   }
 
@@ -509,6 +522,18 @@ export class BattleScene extends Phaser.Scene {
     if (unit.team === 'player' && this.canPromoteUnit(unit)) {
       entries.push({ label: '⭐ Promouvoir', onClick: () => this.promoteUnit(unit) });
     }
+    if (unit.team === 'player') {
+      const crack = this.adjacentCrackedWall(unit);
+      if (crack) {
+        entries.push({
+          label: '🔨 Briser le mur',
+          onClick: () => {
+            this.closeMenu();
+            this.breakWall(unit, crack);
+          },
+        });
+      }
+    }
     entries.push({
       label: '⏳ Attendre',
       onClick: () => {
@@ -519,6 +544,40 @@ export class BattleScene extends Phaser.Scene {
     entries.push({ label: '✖ Annuler', onClick: () => this.cancelMove() });
 
     this.buildMenu(unit, entries);
+  }
+
+  private adjacentCrackedWall(unit: Unit): { x: number; y: number } | undefined {
+    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    for (const [dx, dy] of dirs) {
+      const x = unit.x + dx;
+      const y = unit.y + dy;
+      if (inBounds(this.map, x, y) && this.map.tiles[y][x] === 'cracked') return { x, y };
+    }
+    return undefined;
+  }
+
+  /** Brise un mur fissuré : la case devient franchissable et l'action de l'unité est consommée. */
+  private breakWall(unit: Unit, wall: { x: number; y: number }): void {
+    this.map.tiles[wall.y][wall.x] = 'plain';
+    const key = `${wall.x},${wall.y}`;
+    this.crackMarks.get(key)?.destroy();
+    this.crackMarks.delete(key);
+    const cx = wall.x * TILE + TILE / 2;
+    const cy = wall.y * TILE + TILE / 2;
+    for (let i = 0; i < 8; i++) {
+      const dust = this.add.circle(cx, cy, 5, 0xddccaa, 0.8).setDepth(6);
+      this.tweens.add({
+        targets: dust,
+        x: cx + Phaser.Math.Between(-26, 26),
+        y: cy + Phaser.Math.Between(-26, 26),
+        alpha: 0,
+        duration: 450,
+        onComplete: () => dust.destroy(),
+      });
+    }
+    this.addLog(`🔨 ${unit.name} brise le mur !`);
+    this.floatText(unit, '🔨 Mur brisé !', '#ffcc66', 16);
+    this.finishAction(unit);
   }
 
   private canPromoteUnit(unit: Unit): boolean {

@@ -29,6 +29,7 @@ const CHAR_TO_TERRAIN: Record<string, TerrainType> = {
   R: 'road',
   B: 'bridge',
   '~': 'water',
+  X: 'cracked',
 };
 
 export const MAPS: Record<string, MapDef> = {
@@ -255,23 +256,23 @@ PPWWWWWPPWPPWWPPPWW
 WPWPPPWPPPPPWWPPPPW
 PPWPPPWPPPPWWWPPPWW
 PPWPPPWPPWWWPPPPPPP
-WWWWWWWPPWWWPPPPPPP
+WWWXWWWPPWWWPPPPPPP
 WPPPWPPPPPPPWPPPWPP
 WPPPWPWPPPPPPPPPPPP
-WPPPWPPPPWPPPPWPPPW
+WPPPXPPPPWPPPPWPPPW
 `.trim(),
     playerSpawns: [
-      { x: 0, y: 10 },
+      { x: 1, y: 11 },
       { x: 1, y: 10 },
       { x: 2, y: 10 },
       { x: 3, y: 10 },
-      { x: 1, y: 9 },
+      { x: 2, y: 11 },
     ],
     enemySpawns: [
       { x: 8, y: 4 },
       { x: 10, y: 5 },
       { x: 7, y: 7 },
-      { x: 12, y: 4 },
+      { x: 11, y: 3 },
       { x: 15, y: 5 },
       { x: 9, y: 2 },
       { x: 7, y: 9 },

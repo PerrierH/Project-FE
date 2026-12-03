@@ -77,7 +77,8 @@ export type TerrainType =
   | 'water'
   | 'road'
   | 'bridge'
-  | 'house';
+  | 'house'
+  | 'cracked';
 
 export interface Terrain {
   type: TerrainType;

@@ -10,6 +10,7 @@ export const TERRAIN: Record<TerrainType, Terrain> = {
   road: { type: 'road', name: 'Route', moveCost: 1, avoidBonus: 0, defBonus: 0, color: 0xd8c878 },
   bridge: { type: 'bridge', name: 'Pont', moveCost: 1, avoidBonus: 0, defBonus: 0, color: 0xb09050 },
   house: { type: 'house', name: 'Maison', moveCost: Infinity, avoidBonus: 0, defBonus: 0, color: 0xa06040 },
+  cracked: { type: 'cracked', name: 'Mur fissuré (à briser)', moveCost: Infinity, avoidBonus: 0, defBonus: 0, color: 0xb0743c },
 };
 
 export interface GameMap {
@@ -25,7 +26,7 @@ export function terrainAt(map: GameMap, x: number, y: number): Terrain {
 /** Coût d'entrée d'un terrain selon le type de déplacement (Infinity = infranchissable). */
 export function moveCostFor(terrain: Terrain, moveType: MoveType = 'foot'): number {
   const t = terrain.type;
-  if (t === 'wall' || t === 'house') return Infinity;
+  if (t === 'wall' || t === 'house' || t === 'cracked') return Infinity;
   switch (moveType) {
     case 'flying':
       return 1;
