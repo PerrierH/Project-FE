@@ -1,8 +1,12 @@
 import { initializeAccount } from './account/account';
 import './account/account.css';
+import { startSandbox } from './run/sandbox';
 
 let game: import('phaser').Game | undefined;
 let blocked = false;
+window.addEventListener('hashchange', () => {
+  if (new URLSearchParams(location.hash.slice(1)).has('reset')) location.reload();
+});
 
 async function main(): Promise<void> {
   await initializeAccount((pause) => {
@@ -13,6 +17,12 @@ async function main(): Promise<void> {
     }
     const container = document.getElementById('game');
     if (container) container.inert = pause;
+  }, () => {
+    if (!game || !game.scene.isActive('title')) {
+      throw new Error('Retourne au menu titre avant de lancer la sandbox.');
+    }
+    startSandbox();
+    game.scene.getScene('title').scene.start('sandbox');
   });
   const { startGame } = await import('./game');
   game = startGame();

@@ -6,7 +6,7 @@ import type { NodeType } from '../run/run';
 let enemyId = 0;
 
 /** Réglage de difficulté (voir tools/sim.ts) : décalage de Force appliqué à tous les ennemis. */
-const STR_OFFSET = -2;
+const STR_OFFSET = -3;
 
 interface EnemyTemplate {
   name: string;
@@ -59,28 +59,28 @@ export const BOSSES: BossDef[] = [
     title: 'Chef de guerre',
     template: { name: 'Chef de guerre', klassKey: 'swordmaster', weaponKey: 'silverEdge', stats: { hp: 30, str: 9, skl: 10, spd: 11, def: 6, lck: 3 } },
     extraHp: 8,
-    retinue: [0, 1, 3, 5],
+    retinue: [0, 1, 3, 5, 0, 1],
   },
   {
     id: 'general',
     title: 'Général Bastion',
     template: { name: 'Général Bastion', klassKey: 'general', weaponKey: 'steelLance', stats: { hp: 38, str: 11, skl: 6, spd: 4, def: 12, lck: 1 } },
     extraHp: 6,
-    retinue: [0, 0, 3, 3],
+    retinue: [0, 0, 3, 3, 0, 3],
   },
   {
     id: 'warlord',
     title: 'Seigneur Brutus',
     template: { name: 'Seigneur Brutus', klassKey: 'berserker', weaponKey: 'steelAxe', stats: { hp: 46, str: 15, skl: 6, spd: 8, def: 6, lck: 1 } },
     extraHp: 8,
-    retinue: [1, 1, 2, 5],
+    retinue: [1, 1, 2, 5, 1, 2],
   },
   {
     id: 'marksman',
     title: 'Tireur royal',
     template: { name: 'Tireur royal', klassKey: 'sniper', weaponKey: 'steelBow', stats: { hp: 36, str: 11, skl: 13, spd: 10, def: 7, lck: 3 } },
     extraHp: 8,
-    retinue: [3, 3, 0, 5],
+    retinue: [3, 3, 0, 5, 3, 0],
   },
 ];
 
@@ -120,27 +120,32 @@ function makeEnemy(t: EnemyTemplate, boost: number, x: number, y: number, name?:
 }
 
 /** Génère la composition ennemie selon le type de nœud, l'étage et la carte. */
-export function generateEnemies(type: NodeType, floor: number, map: MapDef, bossId?: string): Unit[] {
+export function generateEnemies(type: NodeType, floor: number, map: MapDef, bossId?: string, runFloors = 6): Unit[] {
   const spawns = [...map.enemySpawns];
   const take = (): { x: number; y: number } => spawns.shift() ?? map.bossSpawn;
   const rand = <T,>(arr: T[]): T => arr[Math.floor(Math.random() * arr.length)];
+  // Spread the six-floor difficulty curve across longer runs and strengthen their finish.
+  const progress = runFloors > 6 ? floor / (runFloors - 1) : 0;
+  const extraBoost = Math.round(Math.max(0, runFloors - 6) * progress * 0.45);
+  const lateBoost = runFloors > 6 ? Math.max(0, Math.floor((floor - 5) / 3)) : 0;
 
   if (type === 'boss') {
     const def = bossById(bossId);
-    const boss = makeEnemy(def.template, 8, map.bossSpawn.x, map.bossSpawn.y);
+    const boss = makeEnemy(def.template, 10 + extraBoost + lateBoost + (runFloors > 6 ? 2 : 0), map.bossSpawn.x, map.bossSpawn.y);
     boss.stats.hp += def.extraHp;
     boss.currentHp = boss.stats.hp;
     const retinue = def.retinue.map((i) => {
       const s = take();
-      return makeEnemy(TEMPLATES[i], 6, s.x, s.y);
+      return makeEnemy(TEMPLATES[i], 6 + extraBoost + lateBoost, s.x, s.y);
     });
     return [boss, ...retinue];
   }
 
-  const scaled = Math.round(floor * 1.5);
+  const stage = runFloors > 6 ? floor * 5 / (runFloors - 1) : floor;
+  const scaled = Math.round(stage * 1.5) + extraBoost + lateBoost;
   const boost = type === 'elite' ? scaled + 1 : scaled;
-  const count = Math.min(3 + Math.floor(floor / 2), spawns.length);
-  const pool = floor >= 2 ? [...TEMPLATES, ...ADVANCED_TEMPLATES] : TEMPLATES;
+  const count = Math.min(5 + Math.floor(stage / 2), spawns.length);
+  const pool = stage >= 2 ? [...TEMPLATES, ...ADVANCED_TEMPLATES] : TEMPLATES;
   const units: Unit[] = [];
   for (let i = 0; i < count; i++) {
     const s = take();

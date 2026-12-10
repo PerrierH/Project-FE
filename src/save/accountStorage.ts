@@ -4,6 +4,7 @@ import type { SaveStorage } from './storage';
 export interface User {
   id: number;
   email: string;
+  isAdmin: boolean;
 }
 
 export class ApiError extends Error {

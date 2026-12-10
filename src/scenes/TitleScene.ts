@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { ensureAnimations, makeButton, preloadAssets, resizeToMenu } from '../ui/helpers';
 import { clearRun, loadProfile, loadRun } from '../run/run';
+import { endSandbox } from '../run/sandbox';
 
 export class TitleScene extends Phaser.Scene {
   constructor() {
@@ -12,6 +13,7 @@ export class TitleScene extends Phaser.Scene {
   }
 
   create(data: { message?: string }): void {
+    endSandbox();
     resizeToMenu(this);
     ensureAnimations(this);
     const { width } = this.scale;
@@ -61,7 +63,6 @@ export class TitleScene extends Phaser.Scene {
     }
 
     makeButton(this, cx, y, '⚔ Nouvelle run', () => this.scene.start('roster'), { width: 300 });
-
     this.add
       .text(cx, this.scale.height - 40, 'Sauvegarde automatique — état de synchronisation affiché en haut', {
         fontSize: '12px',

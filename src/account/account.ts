@@ -5,13 +5,14 @@ import { KEYS, storage, useStorage } from '../save/storage';
 function readUser(data: unknown): User | null {
   if (!isObject(data) || !('user' in data)) throw new Error('Réponse de connexion invalide.');
   if (data.user === null) return null;
-  if (!isObject(data.user) || typeof data.user.id !== 'number' || typeof data.user.email !== 'string') {
+  if (!isObject(data.user) || typeof data.user.id !== 'number' || typeof data.user.email !== 'string' ||
+      typeof data.user.isAdmin !== 'boolean') {
     throw new Error('Compte invalide.');
   }
-  return { id: data.user.id, email: data.user.email };
+  return { id: data.user.id, email: data.user.email, isAdmin: data.user.isAdmin };
 }
 
-export async function initializeAccount(onPause: (paused: boolean) => void): Promise<void> {
+export async function initializeAccount(onPause: (paused: boolean) => void, onSandbox: () => void): Promise<void> {
   const local = storage;
   const bar = document.createElement('nav');
   bar.id = 'account-bar';
@@ -34,7 +35,9 @@ export async function initializeAccount(onPause: (paused: boolean) => void): Pro
   logout.textContent = 'Déconnexion';
   const connectButton = document.createElement('button');
   connectButton.textContent = 'Se connecter';
-  bar.append(identity, sync, retry, reconnect, serverChoice, localChoice, importButton, logout, connectButton);
+  const adminButton = document.createElement('button');
+  adminButton.textContent = 'Administration';
+  bar.append(identity, sync, retry, reconnect, serverChoice, localChoice, importButton, adminButton, logout, connectButton);
   bar.querySelectorAll('button').forEach((button) => { button.hidden = true; });
   document.body.append(bar);
   const gate = document.createElement('section');
@@ -47,12 +50,35 @@ export async function initializeAccount(onPause: (paused: boolean) => void): Pro
         <label>E-mail<input name="email" type="email" autocomplete="username" maxlength="254" required /></label>
         <label>Mot de passe<input name="password" type="password" autocomplete="current-password" maxlength="128" required /></label>
         <button type="submit">Se connecter</button>
+        <button type="button" id="account-forgot">Mot de passe oublié ?</button>
         <button type="button" id="account-mode">Créer un compte</button>
         <button type="button" id="account-guest">Jouer en local sans compte</button>
       </fieldset>
       <p id="account-note">Inscription : mot de passe de 12 caractères minimum.</p>
       <p role="alert"></p>
-      <p>Pas encore de vérification d'e-mail ni de récupération de mot de passe.</p>
+      <p role="status"></p>
+      <p>La vérification d'e-mail à l'inscription n'est pas encore disponible.</p>
+    </form>
+    <form id="forgot-form" hidden>
+      <h1>Mot de passe oublié</h1>
+      <p>Indique l'e-mail de ton compte pour recevoir un lien de réinitialisation.</p>
+      <fieldset>
+        <label>E-mail<input name="email" type="email" autocomplete="email" maxlength="254" required /></label>
+        <button type="submit">Envoyer le lien</button>
+        <button type="button" data-back>Retour à la connexion</button>
+      </fieldset>
+      <p role="status"></p><p role="alert"></p>
+    </form>
+    <form id="reset-form" hidden>
+      <h1>Nouveau mot de passe</h1>
+      <p>Choisis un mot de passe de 12 à 128 caractères.</p>
+      <fieldset>
+        <label>Nouveau mot de passe<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required /></label>
+        <label>Confirmer le mot de passe<input name="confirm" type="password" autocomplete="new-password" minlength="12" maxlength="128" required /></label>
+        <button type="submit">Enregistrer le mot de passe</button>
+        <button type="button" data-back>Retour à la connexion</button>
+      </fieldset>
+      <p role="alert"></p>
     </form>`;
   document.body.append(gate);
   const form = gate.querySelector('form')!;
@@ -62,12 +88,31 @@ export async function initializeAccount(onPause: (paused: boolean) => void): Pro
   const submit = gate.querySelector<HTMLButtonElement>('[type="submit"]')!;
   const mode = gate.querySelector<HTMLButtonElement>('#account-mode')!;
   const guest = gate.querySelector<HTMLButtonElement>('#account-guest')!;
-  const errorText = gate.querySelector<HTMLParagraphElement>('[role="alert"]')!;
+  const errorText = form.querySelector<HTMLParagraphElement>('[role="alert"]')!;
+  const loginStatus = form.querySelector<HTMLParagraphElement>('[role="status"]')!;
+  const forgotForm = gate.querySelector<HTMLFormElement>('#forgot-form')!;
+  const forgotFieldset = forgotForm.querySelector('fieldset')!;
+  const forgotEmail = forgotForm.querySelector<HTMLInputElement>('[name="email"]')!;
+  const forgotStatus = forgotForm.querySelector<HTMLParagraphElement>('[role="status"]')!;
+  const forgotError = forgotForm.querySelector<HTMLParagraphElement>('[role="alert"]')!;
+  const resetForm = gate.querySelector<HTMLFormElement>('#reset-form')!;
+  const resetFieldset = resetForm.querySelector('fieldset')!;
+  const newPassword = resetForm.querySelector<HTMLInputElement>('[name="password"]')!;
+  const confirmPassword = resetForm.querySelector<HTMLInputElement>('[name="confirm"]')!;
+  const resetError = resetForm.querySelector<HTMLParagraphElement>('[role="alert"]')!;
+  const fragment = new URLSearchParams(location.hash.slice(1));
+  let resetToken: string | null = fragment.has('reset') ? fragment.get('reset') : null;
+  if (resetToken !== null) {
+    history.replaceState(history.state, '', `${location.pathname}${location.search}`);
+    form.hidden = true;
+    resetForm.hidden = false;
+  }
   let registering = false;
   let store: AccountStorage | undefined;
   let user: User | null = null;
   let started = false;
   let busy = false;
+  let adminOpen = false;
   let lastStatus: SyncStatus = { kind: 'saved', message: '' };
   let releaseLock: (() => void) | undefined;
   let lockedUser: number | undefined;
@@ -81,7 +126,7 @@ export async function initializeAccount(onPause: (paused: boolean) => void): Pro
     retry.hidden = status.kind !== 'error';
     reconnect.hidden = status.kind !== 'error';
     serverChoice.hidden = localChoice.hidden = status.kind !== 'conflict';
-    onPause(busy || status.kind === 'error' || status.kind === 'conflict');
+    onPause(busy || adminOpen || status.kind === 'error' || status.kind === 'conflict');
   }
   function activate(): void {
     started = true;
@@ -114,6 +159,7 @@ export async function initializeAccount(onPause: (paused: boolean) => void): Pro
     useStorage(store);
     identity.textContent = account.email;
     logout.hidden = false;
+    adminButton.hidden = !account.isAdmin;
     importButton.hidden = !Object.values(KEYS).some((key) => local.load(key) !== null);
     if (store.conflict) {
       showStatus({ kind: 'conflict', message: 'Le brouillon local et la sauvegarde serveur diffèrent. Choisissez lequel conserver.' });
@@ -171,6 +217,20 @@ export async function initializeAccount(onPause: (paused: boolean) => void): Pro
     });
   });
   connectButton.addEventListener('click', () => { sessionStorage.removeItem('fe-guest-mode'); location.reload(); });
+  adminButton.addEventListener('click', () => {
+    if (!user || adminOpen) return;
+    const account = user;
+    adminOpen = true;
+    showStatus(lastStatus);
+    void import('../admin/admin').then(({ openAdmin }) => openAdmin(account, onSandbox, () => {
+      adminOpen = false;
+      showStatus(lastStatus);
+    })).catch((error: unknown) => {
+      adminOpen = false;
+      showError(error);
+      showStatus(lastStatus);
+    });
+  });
   function playLocal(): void {
     sessionStorage.setItem('fe-guest-mode', 'true');
     useStorage(local);
@@ -184,6 +244,58 @@ export async function initializeAccount(onPause: (paused: boolean) => void): Pro
     activate();
   }
   guest.addEventListener('click', playLocal);
+  gate.querySelector<HTMLButtonElement>('#account-forgot')!.addEventListener('click', () => {
+    forgotEmail.value = email.value;
+    forgotStatus.textContent = forgotError.textContent = '';
+    form.hidden = true;
+    forgotForm.hidden = false;
+    forgotEmail.focus();
+  });
+  gate.querySelectorAll<HTMLButtonElement>('[data-back]').forEach((button) => button.addEventListener('click', () => {
+    resetToken = null;
+    newPassword.value = confirmPassword.value = '';
+    forgotForm.hidden = resetForm.hidden = true;
+    form.hidden = false;
+    errorText.textContent = '';
+    loginStatus.textContent = '';
+  }));
+  forgotForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    forgotFieldset.disabled = true;
+    forgotStatus.textContent = forgotError.textContent = '';
+    void (async () => {
+      try {
+        await api('/api/auth/forgot-password', { method: 'POST', body: JSON.stringify({ email: forgotEmail.value }) });
+        forgotStatus.textContent = 'Si un compte existe pour cet e-mail, un lien lui sera envoyé.';
+      } catch (error) {
+        forgotError.textContent = error instanceof Error ? error.message : String(error);
+      } finally { forgotFieldset.disabled = false; }
+    })();
+  });
+  resetForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    resetError.textContent = '';
+    if (newPassword.value !== confirmPassword.value) {
+      resetError.textContent = 'Les mots de passe ne correspondent pas.';
+      return;
+    }
+    resetFieldset.disabled = true;
+    void (async () => {
+      try {
+        await api('/api/auth/reset-password', {
+          method: 'POST', body: JSON.stringify({ token: resetToken, password: newPassword.value }),
+        });
+        resetToken = null;
+        newPassword.value = confirmPassword.value = '';
+        resetForm.hidden = true;
+        form.hidden = false;
+        sessionStorage.removeItem('fe-guest-mode');
+        loginStatus.textContent = 'Mot de passe modifié. Tu peux te connecter.';
+      } catch (error) {
+        resetError.textContent = error instanceof Error ? error.message : String(error);
+      } finally { resetFieldset.disabled = false; }
+    })();
+  });
   mode.addEventListener('click', () => {
     registering = !registering;
     submit.textContent = registering ? 'Créer mon compte' : 'Se connecter';
@@ -212,14 +324,16 @@ export async function initializeAccount(onPause: (paused: boolean) => void): Pro
   window.addEventListener('online', () => {
     if (store && !store.conflict) void store.flush().catch(showError);
   });
-  if (sessionStorage.getItem('fe-guest-mode') === 'true') playLocal();
-  else {
-    fieldset.disabled = true;
-    try {
-      const account = readUser(await api('/api/session'));
-      if (account) await connect(account);
-    } catch (error) { showError(error); }
-    finally { fieldset.disabled = false; }
+  if (resetToken === null) {
+    if (sessionStorage.getItem('fe-guest-mode') === 'true') playLocal();
+    else {
+      fieldset.disabled = true;
+      try {
+        const account = readUser(await api('/api/session'));
+        if (account) await connect(account);
+      } catch (error) { showError(error); }
+      finally { fieldset.disabled = false; }
+    }
   }
   return initialized;
 }

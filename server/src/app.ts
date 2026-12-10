@@ -1,11 +1,11 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { randomBytes, scrypt, timingSafeEqual, createHash } from 'node:crypto';
-import { DatabaseSync } from 'node:sqlite';
-import { mkdirSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { openDatabase } from './database.ts';
+import type { ResetMailer } from './mail.ts';
 
 const COOKIE = 'fe-session';
 const SESSION_SECONDS = 7 * 24 * 60 * 60;
+const RESET_MILLISECONDS = 30 * 60 * 1000;
 const MAX_BODY = 1024 * 1024;
 const SAVE_KEYS = new Set(['fe-profile-v1', 'fe-run-v1']);
 
@@ -19,6 +19,10 @@ class HttpError extends Error {
 
 function object(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function recoverableEmail(email: string): boolean {
+  return email.length <= 254 && /^[^\s@,;:<>()\[\]"\\]+@[^\s@,;:<>()\[\]"\\]+\.[^\s@,;:<>()\[\]"\\]+$/.test(email);
 }
 
 function passwordHash(password: string, salt: string): Promise<Buffer> {
@@ -57,44 +61,21 @@ async function body(req: IncomingMessage, limit = MAX_BODY): Promise<Record<stri
   return parsed;
 }
 
-export function createApp(options: { databasePath: string; origin: string; secureCookies?: boolean }) {
-  if (options.databasePath !== ':memory:') mkdirSync(dirname(options.databasePath), { recursive: true });
-  const db = new DatabaseSync(options.databasePath);
-  db.exec(`
-    PRAGMA foreign_keys = ON;
-    PRAGMA journal_mode = WAL;
-    PRAGMA busy_timeout = 5000;
-    CREATE TABLE IF NOT EXISTS users (
-      id INTEGER PRIMARY KEY,
-      email TEXT NOT NULL UNIQUE,
-      password_hash TEXT NOT NULL,
-      salt TEXT NOT NULL,
-      created_at INTEGER NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS sessions (
-      token_hash TEXT PRIMARY KEY,
-      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      expires_at INTEGER NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
-    CREATE TABLE IF NOT EXISTS saves (
-      user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-      revision INTEGER NOT NULL DEFAULT 0,
-      data TEXT NOT NULL DEFAULT '{}',
-      updated_at INTEGER NOT NULL
-    );
-    PRAGMA user_version = 1;
-  `);
+export function createApp(options: { databasePath: string; origin: string; secureCookies?: boolean; sendResetMail?: ResetMailer }) {
+  const db = openDatabase(options.databasePath);
   const attempts = new Map<string, { count: number; until: number }>();
   const dummySalt = randomBytes(16).toString('hex');
 
-  function rateLimit(req: IncomingMessage, kind: string, limit: number): void {
+  function rateLimitKey(key: string, limit: number): void {
     const now = Date.now();
     for (const [key, entry] of attempts) if (entry.until <= now) attempts.delete(key);
-    const key = `${kind}:${req.socket.remoteAddress}`;
     const entry = attempts.get(key) ?? { count: 0, until: now + 15 * 60 * 1000 };
     if (++entry.count > limit) throw new HttpError(429, 'Trop de tentatives. Réessayez dans 15 minutes.');
     attempts.set(key, entry);
+  }
+
+  function rateLimit(req: IncomingMessage, kind: string, limit: number): void {
+    rateLimitKey(`${kind}:${req.socket.remoteAddress}`, limit);
   }
 
   function cookieToken(req: IncomingMessage): string | undefined {
@@ -103,16 +84,18 @@ export function createApp(options: { databasePath: string; origin: string; secur
     return token && /^[A-Za-z0-9_-]{43}$/.test(token) ? token : undefined;
   }
 
-  function sessionUser(req: IncomingMessage): { id: number; email: string } | null {
+  function sessionUser(req: IncomingMessage): { id: number; email: string; isAdmin: boolean } | null {
     const token = cookieToken(req);
     if (!token) return null;
     const row = db.prepare(`
-      SELECT users.id, users.email FROM sessions JOIN users ON users.id = sessions.user_id
+      SELECT users.id, users.email, users.is_admin FROM sessions JOIN users ON users.id = sessions.user_id
       WHERE token_hash = ? AND expires_at > ?
     `).get(tokenHash(token), Date.now());
     if (!row) return null;
-    if (typeof row.id !== 'number' || typeof row.email !== 'string') throw new Error('Invalid user record');
-    return { id: row.id, email: row.email };
+    if (typeof row.id !== 'number' || typeof row.email !== 'string' || (row.is_admin !== 0 && row.is_admin !== 1)) {
+      throw new Error('Invalid user record');
+    }
+    return { id: row.id, email: row.email, isAdmin: row.is_admin === 1 };
   }
 
   function setCookie(res: ServerResponse, token: string, seconds = SESSION_SECONDS): void {
@@ -144,6 +127,68 @@ export function createApp(options: { databasePath: string; origin: string; secur
       json(res, 200, { user: sessionUser(req) });
       return;
     }
+    if (req.method === 'GET' && path === '/api/admin/tools') {
+      const user = sessionUser(req);
+      if (!user || req.headers['x-fe-account'] !== String(user.id)) {
+        throw new HttpError(401, 'Session expirée ou compte connecté différent.');
+      }
+      if (!user.isAdmin) throw new HttpError(403, 'Accès réservé aux administrateurs.');
+      json(res, 200, { tools: ['sandbox', 'editor'] });
+      return;
+    }
+    if (req.method === 'POST' && path === '/api/auth/forgot-password') {
+      rateLimit(req, path, 10);
+      if (!options.sendResetMail) throw new HttpError(503, 'La récupération par e-mail n’est pas configurée.');
+      const input = await body(req, 4096);
+      if (typeof input.email !== 'string') throw new HttpError(400, 'E-mail requis.');
+      const email = input.email.trim().toLowerCase();
+      if (!recoverableEmail(email)) throw new HttpError(400, 'E-mail invalide.');
+      rateLimitKey(`reset-email:${tokenHash(email)}`, 3);
+      const row = db.prepare('SELECT id FROM users WHERE email = ?').get(email);
+      if (row) {
+        if (typeof row.id !== 'number') throw new Error('Invalid user id');
+        const token = randomBytes(32).toString('base64url');
+        db.prepare('DELETE FROM password_resets WHERE expires_at <= ?').run(Date.now());
+        db.prepare('INSERT INTO password_resets(token_hash, user_id, expires_at) VALUES (?, ?, ?)')
+          .run(tokenHash(token), row.id, Date.now() + RESET_MILLISECONDS);
+        const link = `${options.origin}/#reset=${token}`;
+        const sendResetMail = options.sendResetMail;
+        void Promise.resolve().then(() => sendResetMail(email, link)).catch(() => {
+          console.error('Échec de l’envoi SMTP du lien de réinitialisation.');
+        });
+      }
+      json(res, 202, { ok: true });
+      return;
+    }
+    if (req.method === 'POST' && path === '/api/auth/reset-password') {
+      rateLimit(req, path, 20);
+      const input = await body(req, 4096);
+      if (typeof input.token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(input.token) ||
+          typeof input.password !== 'string' || input.password.length < 12 || input.password.length > 128) {
+        throw new HttpError(400, 'Lien invalide ou mot de passe hors limites (12 à 128 caractères).');
+      }
+      const hashToken = tokenHash(input.token);
+      const row = db.prepare('SELECT user_id FROM password_resets WHERE token_hash = ? AND expires_at > ?')
+        .get(hashToken, Date.now());
+      if (!row || typeof row.user_id !== 'number') throw new HttpError(400, 'Ce lien est invalide ou a expiré.');
+      const salt = randomBytes(16).toString('hex');
+      const hash = (await passwordHash(input.password, salt)).toString('hex');
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const valid = db.prepare('SELECT user_id FROM password_resets WHERE token_hash = ? AND user_id = ? AND expires_at > ?')
+          .get(hashToken, row.user_id, Date.now());
+        if (!valid) throw new HttpError(400, 'Ce lien est invalide ou a expiré.');
+        db.prepare('UPDATE users SET password_hash = ?, salt = ? WHERE id = ?').run(hash, salt, row.user_id);
+        db.prepare('DELETE FROM password_resets WHERE user_id = ?').run(row.user_id);
+        db.prepare('DELETE FROM sessions WHERE user_id = ?').run(row.user_id);
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+      json(res, 200, { ok: true });
+      return;
+    }
     if (req.method === 'POST' && (path === '/api/auth/register' || path === '/api/auth/login')) {
       rateLimit(req, path, path.endsWith('register') ? 10 : 30);
       const input = await body(req, 4096);
@@ -156,6 +201,7 @@ export function createApp(options: { databasePath: string; origin: string; secur
         throw new HttpError(400, 'E-mail invalide ou mot de passe trop long.');
       }
       if (path.endsWith('register')) {
+        if (!recoverableEmail(email)) throw new HttpError(400, 'E-mail invalide.');
         if (password.length < 12) throw new HttpError(400, 'Le mot de passe doit contenir au moins 12 caractères.');
         const salt = randomBytes(16).toString('hex');
         const hash = (await passwordHash(password, salt)).toString('hex');
@@ -175,18 +221,18 @@ export function createApp(options: { databasePath: string; origin: string; secur
           db.exec('ROLLBACK');
           throw error;
         }
-        json(res, 201, { user: { id, email } });
+        json(res, 201, { user: { id, email, isAdmin: false } });
         return;
       }
-      const row = db.prepare('SELECT id, password_hash, salt FROM users WHERE email = ?').get(email);
+      const row = db.prepare('SELECT id, password_hash, salt, is_admin FROM users WHERE email = ?').get(email);
       const hash = await passwordHash(password, typeof row?.salt === 'string' ? row.salt : dummySalt);
       const expected = typeof row?.password_hash === 'string' ? Buffer.from(row.password_hash, 'hex') : Buffer.alloc(64);
       if (!row || expected.length !== hash.length || !timingSafeEqual(hash, expected)) {
         throw new HttpError(401, 'E-mail ou mot de passe incorrect.');
       }
-      if (typeof row.id !== 'number') throw new Error('Invalid user id');
+      if (typeof row.id !== 'number' || (row.is_admin !== 0 && row.is_admin !== 1)) throw new Error('Invalid user record');
       login(req, res, row.id);
-      json(res, 200, { user: { id: row.id, email } });
+      json(res, 200, { user: { id: row.id, email, isAdmin: row.is_admin === 1 } });
       return;
     }
     if (req.method === 'POST' && path === '/api/auth/logout') {

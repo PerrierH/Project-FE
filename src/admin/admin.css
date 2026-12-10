@@ -1,0 +1,22 @@
+#admin-panel {
+  position: fixed; inset: 0; z-index: 200; overflow: auto; padding: 24px;
+  background: #111827; color: #eef2ff; font: 15px sans-serif;
+}
+#admin-panel .admin-content { max-width: 1100px; margin: auto; }
+#admin-panel header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+#admin-panel h1 { font-size: 26px; }
+#admin-panel h2 { font-size: 22px; }
+#admin-panel .admin-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
+#admin-panel [hidden] { display: none; }
+#admin-panel button, #admin-panel select {
+  background: #23304a; color: white; padding: 8px 12px; border: 2px solid #53617b; border-radius: 5px; cursor: pointer;
+}
+#admin-panel button:disabled { opacity: .4; cursor: default; }
+#admin-panel button[aria-pressed="true"] { background: #455675; outline: 2px solid white; outline-offset: 2px; }
+#admin-panel [role="alert"], #admin-panel #status[data-error="true"] { color: #ff9a9a; }
+#admin-panel [role="alert"], #admin-panel #status { min-height: 20px; }
+#admin-panel #viewport { overflow: auto; max-width: 100%; }
+#admin-panel canvas { display: block; image-rendering: pixelated; cursor: crosshair; touch-action: manipulation; }
+#admin-panel textarea {
+  box-sizing: border-box; width: min(100%, 880px); min-height: 230px; background: #182033; color: white; padding: 12px; font: 15px monospace;
+}

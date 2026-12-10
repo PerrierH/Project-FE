@@ -10,7 +10,9 @@ import { createMap, mapById } from '../data/maps';
 import type { MapDef } from '../data/maps';
 import { WALK_SPRITES, ensureAnimations, preloadAssets } from '../ui/helpers';
 import { showStatSheet } from '../ui/statSheet';
+import { drawSandboxTerrain } from '../ui/sandboxTerrain';
 import type { BattleState, NodeType, RunState } from '../run/run';
+import { isSandbox, resetSandbox } from '../run/sandbox';
 import {
   addStats,
   applyBattleOutcome,
@@ -40,6 +42,7 @@ export interface BattleSetup {
   mapId: string;
   floor: number;
   snapshot?: BattleState;
+  generatedMap?: MapDef;
 }
 
 type Phase =
@@ -61,6 +64,7 @@ export class BattleScene extends Phaser.Scene {
 
   private tileLayer!: Phaser.GameObjects.Graphics;
   private crackMarks = new Map<string, Phaser.GameObjects.Rectangle>();
+  private sandboxTerrain?: Phaser.GameObjects.Graphics;
   private highlightLayer!: Phaser.GameObjects.Graphics;
   private unitSprites = new Map<string, Phaser.GameObjects.Container>();
   private infoText!: Phaser.GameObjects.Text;
@@ -86,7 +90,10 @@ export class BattleScene extends Phaser.Scene {
   create(data: BattleSetup): void {
     ensureAnimations(this);
 
-    this.mapDef = mapById(data.mapId);
+    if (data.generatedMap && (data.mapId !== data.generatedMap.id || !data.generatedMap.proceduralStyle)) {
+      throw new Error('Carte générée incompatible avec le combat.');
+    }
+    this.mapDef = data.generatedMap ?? mapById(data.mapId);
     this.map = data.snapshot?.map ?? createMap(this.mapDef);
     // Adapte le canvas aux dimensions de la carte.
     this.scale.resize(this.map.width * TILE, this.map.height * TILE + UI_HEIGHT);
@@ -150,8 +157,15 @@ export class BattleScene extends Phaser.Scene {
   // ---------- Rendu ----------
 
   private drawMap(): void {
-    // Image de la carte à l'échelle ×3 (16px GBA → 48px par case).
-    this.add.image(0, 0, this.mapDef.image).setOrigin(0).setScale(TILE / 16).setDepth(-1);
+    if (this.mapDef.id === 'sandbox' || this.mapDef.proceduralStyle) {
+      this.sandboxTerrain = this.add.graphics().setDepth(-1);
+      drawSandboxTerrain(this.sandboxTerrain, this.map, TILE, this.mapDef.proceduralStyle);
+      this.add.rectangle(0, 0, this.map.width * TILE, this.map.height * TILE, 0x172b32, 0.18)
+        .setOrigin(0).setDepth(-0.5);
+    } else {
+      this.sandboxTerrain = undefined;
+      this.add.image(0, 0, this.mapDef.image).setOrigin(0).setScale(TILE / 16).setDepth(-1);
+    }
     // Quadrillage discret pour lire les cases.
     this.tileLayer.clear();
     this.tileLayer.lineStyle(1, 0x000000, 0.12);
@@ -253,6 +267,19 @@ export class BattleScene extends Phaser.Scene {
     const uiY = this.map.height * TILE;
     this.add.rectangle(0, uiY, this.map.width * TILE, UI_HEIGHT, 0x14141e).setOrigin(0);
     this.turnText = this.add.text(12, uiY + 8, '', { fontSize: '14px', color: '#88aaff' });
+    if (isSandbox()) {
+      this.add.text(this.map.width * TILE - 12, uiY + 8, 'Quitter le combat', {
+        fontSize: '14px', color: '#ffdd88', backgroundColor: '#27335c', padding: { x: 8, y: 4 },
+      }).setOrigin(1, 0).setInteractive({ useHandCursor: true }).on('pointerdown', () => {
+        if (this.phase.kind === 'busy' || this.phase.kind === 'enemyTurn' || this.phase.kind === 'gameOver') return;
+        const run = loadRun();
+        if (!run) throw new Error('La sandbox ne contient aucune équipe.');
+        run.pendingNodeId = null;
+        delete run.battle;
+        saveRun(run);
+        this.scene.start('sandbox');
+      });
+    }
     this.infoText = this.add.text(12, uiY + 30, '', { fontSize: '13px', color: '#ffffff', lineSpacing: 4 });
     this.forecastText = this.add
       .text(380, uiY + 30, '', { fontSize: '13px', color: '#ffdd88', lineSpacing: 4 })
@@ -331,6 +358,7 @@ export class BattleScene extends Phaser.Scene {
     if (!unit) return;
     showStatSheet(this, {
       name: unit.name,
+      team: unit.team,
       klass: unit.klass,
       level: unit.level,
       xp: unit.xp,
@@ -614,6 +642,7 @@ export class BattleScene extends Phaser.Scene {
     this.crackMarks.get(key)?.destroy();
     this.crackMarks.delete(key);
     for (const o of this.mapDef.breakOpens?.[key] ?? []) this.map.tiles[o.y][o.x] = 'bridge';
+    if (this.sandboxTerrain) drawSandboxTerrain(this.sandboxTerrain, this.map, TILE, this.mapDef.proceduralStyle);
     const cx = wall.x * TILE + TILE / 2;
     const cy = wall.y * TILE + TILE / 2;
     for (let i = 0; i < 8; i++) {
@@ -1107,6 +1136,12 @@ export class BattleScene extends Phaser.Scene {
       if (seal) run.seals++;
       saveRun(run);
       this.endBanner('🏆 VICTOIRE !', () => this.scene.start('reward', { gold, seal, relic: seal }));
+      return;
+    }
+
+    if (isSandbox()) {
+      resetSandbox();
+      this.endBanner('💀 DÉFAITE…', () => this.scene.start('sandbox'));
       return;
     }
 

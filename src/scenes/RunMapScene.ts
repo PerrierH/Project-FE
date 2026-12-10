@@ -15,11 +15,13 @@ import {
   saveRun,
 } from '../run/run';
 import { bossById, generateEnemies } from '../data/encounters';
-import { BOSS_MAP_ID, createMap, fixSpawns, mapById, randomBattleMapId } from '../data/maps';
+import { createMap, fixSpawns } from '../data/maps';
+import { prepareBattleMap } from '../run/battleMap';
 import { characterById } from '../data/characters';
 import { CLASSES, PROMOTIONS } from '../data/gamedata';
 import { ensureAnimations, makeButton, resizeToMenu } from '../ui/helpers';
 import { showStatSheet } from '../ui/statSheet';
+import { isSandbox } from '../run/sandbox';
 
 const NODE_ICON: Record<string, string> = {
   combat: '⚔',
@@ -44,12 +46,18 @@ const NODE_LABEL: Record<string, string> = {
 /** Carte de progression de la run, à la Slay the Spire. */
 export class RunMapScene extends Phaser.Scene {
   private run!: RunState;
+  private mapView?: Phaser.GameObjects.Container;
+  private mapStartFloor = 0;
 
   constructor() {
     super('runmap');
   }
 
   create(): void {
+    if (isSandbox()) {
+      this.scene.start('sandbox');
+      return;
+    }
     resizeToMenu(this);
     ensureAnimations(this);
     const run = loadRun();
@@ -58,6 +66,10 @@ export class RunMapScene extends Phaser.Scene {
       return;
     }
     this.run = run;
+    this.mapView = undefined;
+    const floorCount = Math.max(...run.nodes.map((node) => node.floor)) + 1;
+    const nextFloor = reachableNodes(run)[0]?.floor ?? 0;
+    this.mapStartFloor = Phaser.Math.Clamp(nextFloor - 1, 0, Math.max(0, floorCount - 6));
 
     // Un combat entamé doit être terminé : on reprend son dernier état sauvegardé.
     if (run.pendingNodeId) {
@@ -110,6 +122,7 @@ export class RunMapScene extends Phaser.Scene {
       sprite.on('pointerdown', () =>
         showStatSheet(this, {
           name: c.name,
+          team: 'player',
           klass,
           level: r.level,
           xp: r.xp,
@@ -190,9 +203,11 @@ export class RunMapScene extends Phaser.Scene {
 
   private drawMap(width: number, height: number): void {
     const floors = Math.max(...this.run.nodes.map((n) => n.floor)) + 1;
-    const topY = 120;
-    const bottomY = height - 160;
-    const floorY = (f: number): number => bottomY - (f * (bottomY - topY)) / (floors - 1);
+    const visibleFloors = Math.min(6, floors);
+    const lastFloor = Math.min(floors - 1, this.mapStartFloor + visibleFloors - 1);
+    const topY = 145;
+    const bottomY = height - 180;
+    const floorY = (f: number): number => bottomY - ((f - this.mapStartFloor) * (bottomY - topY)) / Math.max(1, visibleFloors - 1);
     const nodeX = (node: RunNode): number => {
       const siblings = this.run.nodes.filter((n) => n.floor === node.floor).length;
       return width / 2 + (node.idx - (siblings - 1) / 2) * 180;
@@ -200,10 +215,32 @@ export class RunMapScene extends Phaser.Scene {
 
     const reachable = new Set(reachableNodes(this.run).map((n) => n.id));
     const current = this.run.currentNodeId;
+    this.mapView?.destroy();
+    const view = this.add.container(0, 0);
+    this.mapView = view;
+
+    if (floors > visibleFloors) {
+      view.add(this.add.text(width / 2, 100, `Étages ${this.mapStartFloor + 1}–${lastFloor + 1} / ${floors}`,
+        { fontSize: '13px', color: '#aabbdd' }).setOrigin(0.5));
+      const changePage = (direction: number): void => {
+        this.mapStartFloor = Phaser.Math.Clamp(this.mapStartFloor + direction * 5, 0, floors - visibleFloors);
+        this.drawMap(width, height);
+      };
+      view.add(makeButton(this, 100, 100, '↓ Précédents', () => changePage(-1),
+        { width: 150, height: 28, fontSize: '12px', disabled: this.mapStartFloor === 0 }));
+      view.add(makeButton(this, width - 100, 100, 'Suivants ↑', () => changePage(1),
+        { width: 150, height: 28, fontSize: '12px', disabled: lastFloor === floors - 1 }));
+    }
+
+    for (let floor = this.mapStartFloor; floor <= lastFloor; floor++) {
+      view.add(this.add.text(18, floorY(floor), `${floor + 1}`, { fontSize: '13px', color: '#8899bb' }).setOrigin(0, 0.5));
+    }
 
     // Arêtes d'abord.
     const lines = this.add.graphics();
+    view.add(lines);
     for (const node of this.run.nodes) {
+      if (node.floor < this.mapStartFloor || node.floor >= lastFloor) continue;
       for (const childId of node.children) {
         const child = nodeById(this.run, childId);
         const active = (current === node.id || (current === null && node.floor === 0)) && reachable.has(childId);
@@ -214,6 +251,7 @@ export class RunMapScene extends Phaser.Scene {
 
     // Nœuds.
     for (const node of this.run.nodes) {
+      if (node.floor < this.mapStartFloor || node.floor > lastFloor) continue;
       const x = nodeX(node);
       const y = floorY(node.floor);
       const isCurrent = node.id === current;
@@ -222,10 +260,11 @@ export class RunMapScene extends Phaser.Scene {
       const circle = this.add
         .circle(x, y, 26, isCurrent ? 0x3a4a7a : canGo ? 0x27456c : 0x1c2238)
         .setStrokeStyle(3, isCurrent ? 0xffdd88 : canGo ? 0x66aaff : 0x333a55);
-      this.add.text(x, y, NODE_ICON[node.type], { fontSize: '22px' }).setOrigin(0.5);
-      this.add
+      view.add(circle);
+      view.add(this.add.text(x, y, NODE_ICON[node.type], { fontSize: '22px' }).setOrigin(0.5));
+      view.add(this.add
         .text(x, y + 38, node.type === 'boss' ? bossById(this.run.bossId).title : NODE_LABEL[node.type], { fontSize: '12px', color: canGo ? '#aabbdd' : '#556077' })
-        .setOrigin(0.5);
+        .setOrigin(0.5));
 
       if (canGo) {
         circle.setInteractive({ useHandCursor: true });
@@ -261,10 +300,9 @@ export class RunMapScene extends Phaser.Scene {
 
   private launchBattle(node: RunNode): void {
     const snapshot = this.run.battle;
+    const mapDef = prepareBattleMap(this.run, node);
+    saveRun(this.run);
     if (snapshot) {
-      if (snapshot.nodeId !== node.id || (node.mapId && snapshot.mapId !== node.mapId)) {
-        throw new Error('La sauvegarde du combat ne correspond pas au nœud en cours.');
-      }
       this.scene.start('battle', {
         players: [],
         enemies: [],
@@ -272,24 +310,19 @@ export class RunMapScene extends Phaser.Scene {
         mapId: snapshot.mapId,
         floor: node.floor,
         snapshot,
+        generatedMap: node.generatedMap,
       });
       return;
     }
-    // Le boss a sa carte (salle du trône) ; les autres combats tirent au sort.
-    if (node.type !== 'boss' && !node.mapId) {
-      node.mapId = randomBattleMapId();
-      saveRun(this.run);
-    }
-    const mapId = node.type === 'boss' ? BOSS_MAP_ID : node.mapId!;
-    const mapDef = mapById(mapId);
     const players = rosterToUnits(this.run, mapDef.playerSpawns);
     if (players.length === 0) {
       clearRun();
       this.scene.start('title', { message: 'Toute l\'équipe est tombée…' });
       return;
     }
-    const enemies = generateEnemies(node.type, node.floor, mapDef, this.run.bossId);
+    const runFloors = Math.max(...this.run.nodes.map((entry) => entry.floor)) + 1;
+    const enemies = generateEnemies(node.type, node.floor, mapDef, this.run.bossId, runFloors);
     fixSpawns(createMap(mapDef), [...players, ...enemies]);
-    this.scene.start('battle', { players, enemies, nodeType: node.type, mapId, floor: node.floor });
+    this.scene.start('battle', { players, enemies, nodeType: node.type, mapId: mapDef.id, floor: node.floor, generatedMap: node.generatedMap });
   }
 }

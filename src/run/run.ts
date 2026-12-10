@@ -1,5 +1,6 @@
 import type { Item, Stats, Unit, UnitClass, Weapon } from '../core/types';
 import type { GameMap } from '../core/grid';
+import type { MapDef } from '../data/maps';
 import { statsAtLevel } from '../core/leveling';
 import { CLASSES, PROMOTIONS, PROMOTION_LEVEL, WEAPONS, WEAPON_UPGRADES } from '../data/gamedata';
 import { CHARACTERS, characterById } from '../data/characters';
@@ -38,6 +39,7 @@ export interface RunNode {
   children: string[]; // ids des nœuds accessibles à l'étage suivant
   /** Carte tirée au sort une fois, pour qu'un rechargement reprenne le même combat. */
   mapId?: string;
+  generatedMap?: MapDef;
 }
 
 export interface RosterUnit {
@@ -66,6 +68,8 @@ export interface BattleState {
 
 export interface RunState {
   nodes: RunNode[];
+  /** Absente des anciennes sauvegardes, qui gardent leurs cartes fixes. */
+  generatedMaps?: boolean;
   currentNodeId: string | null; // null = départ (étage 0 accessible)
   /** Nœud de combat entamé mais pas encore gagné (anti-fuite par rechargement). */
   pendingNodeId?: string | null;
@@ -105,14 +109,15 @@ export function clearRun(): void {
 
 // ---------- Génération de la carte à nœuds ----------
 
-const FLOORS = 6;
+const FLOORS = 15;
+const SHOP_FLOOR = 7;
 
 export function generateRunMap(): RunNode[] {
   const nodes: RunNode[] = [];
   const floors: RunNode[][] = [];
 
   for (let f = 0; f < FLOORS; f++) {
-    const count = f === 0 ? 2 : f === FLOORS - 1 ? 1 : 2 + (Math.random() < 0.5 ? 1 : 0);
+    const count = f === 0 ? 3 : f === FLOORS - 1 ? 1 : 3 + (Math.random() < 0.5 ? 1 : 0);
     const floor: RunNode[] = [];
     for (let i = 0; i < count; i++) {
       let type: NodeType;
@@ -122,7 +127,7 @@ export function generateRunMap(): RunNode[] {
         const r = Math.random();
         type =
           r < 0.4 ? 'combat'
-          : r < 0.55 ? 'elite'
+          : r < 0.55 ? (f >= 3 ? 'elite' : 'combat')
           : r < 0.65 ? 'rest'
           : r < 0.75 ? 'shop'
           : r < 0.87 ? 'event'
@@ -134,11 +139,6 @@ export function generateRunMap(): RunNode[] {
     nodes.push(...floor);
   }
 
-  // Chaque étage propose au moins un combat.
-  for (const floor of floors) {
-    if (floor.every((n) => n.type !== 'combat' && n.type !== 'elite' && n.type !== 'boss')) floor[0].type = 'combat';
-  }
-
   // Connexions : chaque nœud rejoint le(s) nœud(s) le(s) plus proche(s) au-dessus.
   for (let f = 0; f < FLOORS - 1; f++) {
     const a = floors[f];
@@ -147,9 +147,13 @@ export function generateRunMap(): RunNode[] {
       const t = a.length === 1 ? 0.5 : node.idx / (a.length - 1);
       const target = Math.round(t * (b.length - 1));
       node.children.push(b[target].id);
-      // Parfois une bifurcation supplémentaire.
-      const alt = target + (Math.random() < 0.5 ? -1 : 1);
-      if (b[alt] && Math.random() < 0.6) node.children.push(b[alt].id);
+      if (b.length > 1) {
+        const direction = Math.random() < 0.5 ? -1 : 1;
+        const alt = b[target + direction] ?? b[target - direction];
+        node.children.push(alt.id);
+        const extra = b[target - direction];
+        if (extra && extra !== alt && Math.random() < 0.4) node.children.push(extra.id);
+      }
     }
     // Chaque nœud du dessus doit être atteignable.
     for (const node of b) {
@@ -157,6 +161,39 @@ export function generateRunMap(): RunNode[] {
         const t = b.length === 1 ? 0.5 : node.idx / (b.length - 1);
         const parent = a[Math.round(t * (a.length - 1))];
         parent.children.push(node.id);
+      }
+    }
+  }
+  // La boutique reste facultative mais est proposée quel que soit le chemin suivi.
+  const shop = floors[SHOP_FLOOR][Math.floor(floors[SHOP_FLOOR].length / 2)];
+  const alternative = floors[SHOP_FLOOR][0];
+  shop.type = 'shop';
+  alternative.type = 'combat';
+  for (const parent of floors[SHOP_FLOOR - 1]) {
+    for (const node of [shop, alternative]) {
+      if (!parent.children.includes(node.id)) parent.children.push(node.id);
+    }
+  }
+
+  for (let f = 1; f < FLOORS - 1; f++) {
+    const floor = floors[f];
+    for (const node of floor) {
+      if (node.type === 'rest' && floors[f - 1].some((parent) =>
+        parent.type === 'rest' && parent.children.includes(node.id))) node.type = 'event';
+    }
+    if (floor.every((node) => node.type !== 'combat' && node.type !== 'elite')) floor[0].type = 'combat';
+    if (new Set(floor.filter((node) => node.type !== 'rest').map((node) => node.type)).size < 2) {
+      const first = floor.find((node) => node.type !== 'rest')!;
+      const target = floor.find((node) => node !== first && node !== shop)!;
+      target.type = first.type === 'combat' ? 'event' : 'combat';
+    }
+    for (const parent of floors[f - 1]) {
+      const types = new Set(floor.filter((node) => parent.children.includes(node.id)).map((node) => node.type));
+      if (types.size < 2) {
+        const alternativeNode = floor.find((node) =>
+          !types.has(node.type) && !(parent.type === 'rest' && node.type === 'rest'));
+        if (!alternativeNode) throw new Error('Impossible de proposer des choix de chemin différents.');
+        parent.children.push(alternativeNode.id);
       }
     }
   }
@@ -183,6 +220,7 @@ export function startRun(charIds: string[]): RunState {
   const roster = charIds.map((charId) => makeRosterUnit(charId));
   const run: RunState = {
     nodes: generateRunMap(),
+    generatedMaps: true,
     currentNodeId: null,
     pendingNodeId: null,
     roster,

@@ -1,17 +1,19 @@
 /**
  * Simulateur d'équilibrage : joue des runs complètes sans interface.
- * Usage : npx tsx tools/sim.ts [nombre de runs]
+ * Usage : npx tsx tools/sim.ts [nombre de runs] [graine]
  */
 import type { Unit } from '../src/core/types';
 import type { GameMap } from '../src/core/grid';
-import { manhattan, movementRange, terrainAt } from '../src/core/grid';
+import { inBounds, manhattan, moveCostFor, movementRange, terrainAt } from '../src/core/grid';
 import { decideAction } from '../src/core/ai';
-import { forecast, resolveCombat } from '../src/core/combat';
+import { forecast, healAmount, resolveCombat } from '../src/core/combat';
 import { grantXp, xpForFight } from '../src/core/leveling';
 import { CHARACTERS } from '../src/data/characters';
-import { BOSS_MAP_ID, BATTLE_MAP_IDS, createMap, mapById } from '../src/data/maps';
+import { createMap, fixSpawns } from '../src/data/maps';
+import { prepareBattleMap } from '../src/run/battleMap';
 import { BOSSES, generateEnemies } from '../src/data/encounters';
 import { drawShopStock } from '../src/data/shop';
+import { randomEvent } from '../src/data/events';
 import {
   applyBattleOutcome,
   applyRest,
@@ -26,6 +28,7 @@ import {
   reachableNodes,
   recruitCandidates,
   makeRosterUnit,
+  nodeById,
   recruitLevel,
   relicXpMultiplier,
   rosterToUnits,
@@ -33,7 +36,7 @@ import {
   type NodeType,
 } from '../src/run/run';
 
-const MAX_TURNS = 25;
+const MAX_TURNS = 50;
 const levelStats: Record<string, { sum: number; n: number; max: number }> = {};
 let promotions = 0;
 let currentRun: RunState | null = null;
@@ -44,7 +47,7 @@ function foesOf(unit: Unit, units: Unit[]): Unit[] {
 }
 
 /** Joueur « raisonnable » : meilleure attaque possible, soigne si bas, sinon avance. */
-function playerTurn(map: GameMap, unit: Unit, units: Unit[]): void {
+function playerTurn(map: GameMap, unit: Unit, units: Unit[], breakOpens?: Record<string, Array<{ x: number; y: number }>>): void {
   if (unit.currentHp < unit.stats.hp * 0.35) {
     const potion = unit.items.find((i) => i.uses > 0);
     if (potion) {
@@ -57,6 +60,32 @@ function playerTurn(map: GameMap, unit: Unit, units: Unit[]): void {
   if (foes.length === 0) return;
   const range = movementRange(map, unit, units);
   range.set(`${unit.x},${unit.y}`, 0);
+  if (unit.weapon.type === 'staff') {
+    let best: { x: number; y: number; target: Unit; missing: number } | undefined;
+    for (const key of range.keys()) {
+      const [x, y] = key.split(',').map(Number);
+      for (const ally of units) {
+        if (ally === unit || ally.team !== 'player' || ally.currentHp <= 0) continue;
+        const distance = manhattan({ x, y }, ally);
+        const missing = ally.stats.hp - ally.currentHp;
+        if (missing > 0 && distance >= unit.weapon.minRange && distance <= unit.weapon.maxRange &&
+            (!best || missing > best.missing)) best = { x, y, target: ally, missing };
+      }
+    }
+    if (best) {
+      unit.x = best.x;
+      unit.y = best.y;
+      best.target.currentHp = Math.min(best.target.stats.hp, best.target.currentHp + healAmount(unit));
+      grantXp(unit, unit.klass.growths, Math.round(40 * relicXpMultiplier(currentRun)));
+    } else {
+      const allies = units.filter((ally) => ally !== unit && ally.team === 'player' && ally.currentHp > 0);
+      if (allies.length) {
+        const nearest = allies.reduce((a, b) => manhattan(unit, a) <= manhattan(unit, b) ? a : b);
+        if (manhattan(unit, nearest) > 1) advance(unit, nearest, range);
+      }
+    }
+    return;
+  }
   let best: { score: number; x: number; y: number; target: Unit } | null = null;
   for (const key of range.keys()) {
     const [x, y] = key.split(',').map(Number);
@@ -84,10 +113,54 @@ function playerTurn(map: GameMap, unit: Unit, units: Unit[]): void {
     fight(map, unit, best.target);
     return;
   }
-  const nearest = foes.reduce((a, b) => (manhattan(unit, a) <= manhattan(unit, b) ? a : b));
-  // Joue en défense : on laisse l'ennemi venir plutôt que de s'avancer en ordre dispersé.
-  if (manhattan(unit, nearest) > 11) {
-    advance(unit, nearest, range);
+  advanceTowardsEnemy(map, unit, foes, range, breakOpens);
+}
+
+function advanceTowardsEnemy(
+  map: GameMap, unit: Unit, foes: Unit[], range: Map<string, number>,
+  breakOpens?: Record<string, Array<{ x: number; y: number }>>,
+): void {
+  const directions = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
+  const distances = new Map<string, number>();
+  const queue: Array<{ x: number; y: number }> = [];
+  const walkable = (x: number, y: number): boolean =>
+    inBounds(map, x, y) && (map.tiles[y][x] === 'cracked' ||
+      Number.isFinite(moveCostFor(terrainAt(map, x, y), unit.klass.moveType)));
+  for (const foe of foes) {
+    for (let y = Math.max(0, foe.y - unit.weapon.maxRange); y <= Math.min(map.height - 1, foe.y + unit.weapon.maxRange); y++) {
+      for (let x = Math.max(0, foe.x - unit.weapon.maxRange); x <= Math.min(map.width - 1, foe.x + unit.weapon.maxRange); x++) {
+        const distance = manhattan({ x, y }, foe);
+        const key = `${x},${y}`;
+        if (distance < unit.weapon.minRange || distance > unit.weapon.maxRange || !walkable(x, y) || distances.has(key)) continue;
+        distances.set(key, 0);
+        queue.push({ x, y });
+      }
+    }
+  }
+  for (let i = 0; i < queue.length; i++) {
+    const tile = queue[i];
+    const distance = distances.get(`${tile.x},${tile.y}`)! + 1;
+    for (const [dx, dy] of directions) {
+      const x = tile.x + dx, y = tile.y + dy, key = `${x},${y}`;
+      if (!walkable(x, y) || distances.has(key)) continue;
+      distances.set(key, distance);
+      queue.push({ x, y });
+    }
+  }
+  let best = distances.get(`${unit.x},${unit.y}`) ?? Infinity;
+  for (const key of range.keys()) {
+    const distance = distances.get(key) ?? Infinity;
+    if (distance < best) {
+      best = distance;
+      [unit.x, unit.y] = key.split(',').map(Number);
+    }
+  }
+  for (const [dx, dy] of directions) {
+    const x = unit.x + dx, y = unit.y + dy;
+    if (!inBounds(map, x, y) || map.tiles[y][x] !== 'cracked' || (distances.get(`${x},${y}`) ?? Infinity) >= best) continue;
+    map.tiles[y][x] = 'plain';
+    for (const opened of breakOpens?.[`${x},${y}`] ?? []) map.tiles[opened.y][opened.x] = 'bridge';
+    break;
   }
 }
 
@@ -126,16 +199,20 @@ function fight(map: GameMap, attacker: Unit, defender: Unit): void {
 interface BattleResult {
   won: boolean;
   turns: number;
+  timedOut: boolean;
   deaths: number;
   hpLeftPct: number;
 }
 
 function battle(run: RunState, type: NodeType, floor: number): BattleResult {
-  const def = mapById(type === 'boss' ? BOSS_MAP_ID : pick(BATTLE_MAP_IDS));
+  if (!run.currentNodeId) throw new Error('Nœud de combat manquant dans la simulation.');
+  const def = prepareBattleMap(run, nodeById(run, run.currentNodeId));
   const map = createMap(def);
   const players = rosterToUnits(run, def.playerSpawns);
-  const enemies = generateEnemies(type, floor, def, run.bossId);
+  const runFloors = Math.max(...run.nodes.map((node) => node.floor)) + 1;
+  const enemies = generateEnemies(type, floor, def, run.bossId, runFloors);
   const units = [...players, ...enemies];
+  fixSpawns(map, units);
   const startAlive = players.length;
   const lvKey = `${type}@${floor}`;
   const lv = (levelStats[lvKey] ??= { sum: 0, n: 0, max: 0 });
@@ -147,7 +224,7 @@ function battle(run: RunState, type: NodeType, floor: number): BattleResult {
     turns++;
     for (const p of players) {
       if (p.currentHp <= 0) continue;
-      playerTurn(map, p, units);
+      playerTurn(map, p, units, def.breakOpens);
       if (enemies.every((e) => e.currentHp <= 0)) break;
     }
     if (enemies.every((e) => e.currentHp <= 0)) break;
@@ -158,6 +235,11 @@ function battle(run: RunState, type: NodeType, floor: number): BattleResult {
       e.y = d.moveTo.y;
       if (d.target && d.target.currentHp > 0) fight(map, e, d.target);
       if (players.every((p) => p.currentHp <= 0)) break;
+      if (hasRelic(run, 'banner')) {
+        for (const player of players) {
+          if (player.currentHp > 0) player.currentHp = Math.min(player.stats.hp, player.currentHp + 3);
+        }
+      }
     }
     if (players.every((p) => p.currentHp <= 0)) break;
   }
@@ -167,6 +249,7 @@ function battle(run: RunState, type: NodeType, floor: number): BattleResult {
   return {
     won,
     turns,
+    timedOut: !won && turns === MAX_TURNS && players.some((player) => player.currentHp > 0),
     deaths: startAlive - alive.length,
     hpLeftPct: alive.reduce((s, p) => s + p.currentHp, 0) / Math.max(1, players.reduce((s, p) => s + p.stats.hp, 0)),
   };
@@ -192,23 +275,29 @@ interface RunResult {
   reached: number;
   bossId: string;
   deathFloor: number;
+  timedOut: boolean;
   byType: Record<string, { w: number; n: number; deaths: number; hp: number }>;
 }
 
 function simulateRun(): RunResult {
-  const chars = [...CHARACTERS].sort(() => Math.random() - 0.5).slice(0, 5);
+  const chars = [...CHARACTERS];
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
   const run: RunState = {
     nodes: generateRunMap(),
+    generatedMaps: true,
     currentNodeId: null,
     pendingNodeId: null,
-    roster: chars.map((c) => makeRosterUnit(c.id)),
+    roster: chars.slice(0, MAX_TEAM).map((c) => makeRosterUnit(c.id)),
     gold: 50,
     seals: 0,
     bossId: pick(BOSSES).id,
     relics: [],
   };
   currentRun = run;
-  const res: RunResult = { won: false, reached: 0, bossId: run.bossId!, deathFloor: -1, byType: {} };
+  const res: RunResult = { won: false, reached: 0, bossId: run.bossId!, deathFloor: -1, timedOut: false, byType: {} };
   for (;;) {
     const options = reachableNodes(run);
     if (options.length === 0) break;
@@ -224,7 +313,12 @@ function simulateRun(): RunResult {
         run.roster.push(makeRosterUnit(pick(c), recruitLevel(run)));
       }
     } else if (node.type === 'event') {
-      // événements ignorés
+      const event = randomEvent();
+      const choice = event.id === 'fountain' ? event.choices[1]
+        : event.id === 'chest' ? event.choices[0]
+        : event.id === 'trainer' && run.gold < 40 ? event.choices[1]
+        : event.choices[0];
+      choice.resolve(run);
     } else {
       for (const r of run.roster) while (canPromote(run, r)) (promote(run, r), promotions++);
       const b = battle(run, node.type, node.floor);
@@ -255,6 +349,7 @@ function simulateRun(): RunResult {
         drawBoons(2)[0].apply(run);
       } else {
         res.deathFloor = node.floor;
+        res.timedOut = b.timedOut;
         return res;
       }
     }
@@ -264,12 +359,25 @@ function simulateRun(): RunResult {
 }
 
 const N = Number(process.argv[2] ?? 300);
+if (!Number.isSafeInteger(N) || N < 1) throw new Error('Le nombre de runs doit être un entier positif.');
+const seedArg = process.argv[3];
+if (seedArg !== undefined) {
+  let state = Number(seedArg);
+  if (!Number.isSafeInteger(state) || state < 0 || state > 0xffffffff) throw new Error('La graine doit être un entier entre 0 et 4294967295.');
+  Math.random = () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 0x100000000;
+  };
+}
 const results: RunResult[] = [];
 for (let i = 0; i < N; i++) results.push(simulateRun());
 
 const pct = (x: number, n: number): string => `${((100 * x) / Math.max(1, n)).toFixed(0)}%`;
 console.log(`\n=== ${N} runs simulées ===`);
-console.log(`Victoires de run : ${pct(results.filter((r) => r.won).length, N)}`);
+if (seedArg !== undefined) console.log(`Graine : ${seedArg}`);
+const wins = results.filter((r) => r.won).length;
+console.log(`Victoires de run : ${(100 * wins / N).toFixed(1)}% (${wins}/${N})`);
+console.log(`Combats interrompus après ${MAX_TURNS} tours : ${results.filter((r) => r.timedOut).length} (comptés comme défaites)`);
 console.log(`Promotions par run : ${(promotions / N).toFixed(2)}`);
 const deathsByFloor: Record<number, number> = {};
 for (const r of results) if (r.deathFloor >= 0) deathsByFloor[r.deathFloor] = (deathsByFloor[r.deathFloor] ?? 0) + 1;

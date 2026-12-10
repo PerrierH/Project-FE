@@ -1,6 +1,7 @@
 import { inBounds, moveCostFor, terrainAt } from '../core/grid';
 import type { GameMap } from '../core/grid';
 import type { TerrainType, Unit } from '../core/types';
+import { SANDBOX_MAP } from './sandboxMap';
 
 /**
  * Cartes du Crap a Snap Pack v3.1 {Aura Wolf} (FE-Repo), transcrites case par
@@ -14,6 +15,8 @@ export interface MapDef {
   name: string;
   /** Clé de texture Phaser + nom de fichier dans public/sprites/. */
   image: string;
+  /** Rendu par cases plutôt que par une image complète. */
+  proceduralStyle?: 'field' | 'castle';
   layout: string;
   /** Cases rendues franchissables quand l'obstacle cassable "x,y" tombe (ex. tronc sur une rivière). */
   breakOpens?: Record<string, Array<{ x: number; y: number }>>;
@@ -293,7 +296,7 @@ export const BATTLE_MAP_IDS = ['ow12', 'town5', 'ow20', 'ow3', 'ow11'];
 export const BOSS_MAP_ID = 'castle5';
 
 export function mapById(id: string): MapDef {
-  const m = MAPS[id];
+  const m = id === SANDBOX_MAP.id ? SANDBOX_MAP : MAPS[id];
   if (!m) throw new Error(`Carte inconnue : ${id}`);
   return m;
 }

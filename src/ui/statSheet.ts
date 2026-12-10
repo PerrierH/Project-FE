@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import type { Item, MoveType, Stats, UnitClass, Weapon } from '../core/types';
+import type { Item, MoveType, Stats, Team, UnitClass, Weapon } from '../core/types';
 import { XP_PER_LEVEL } from '../core/leveling';
 
 const MOVE_LABEL: Record<MoveType, string> = {
@@ -12,6 +12,7 @@ const MOVE_LABEL: Record<MoveType, string> = {
 
 export interface StatSheetData {
   name: string;
+  team: Team;
   klass: UnitClass;
   level: number;
   xp: number;
@@ -59,9 +60,10 @@ export function showStatSheet(scene: Phaser.Scene, d: StatSheetData): void {
   add(scene.add.text(left, top + 14, `${star}${d.name}`, { fontSize: '24px', fontStyle: 'bold', color: d.promoted ? '#ffdd88' : '#e8ecff' }));
   add(scene.add.text(left, top + 46, `${d.klass.name}  ·  Niv. ${d.level}  ·  Mvt ${d.klass.move} (${MOVE_LABEL[d.klass.moveType ?? 'foot']})${d.dead ? '  ·  ☠ tombé' : ''}`, { fontSize: '15px', color: '#aabbdd' }));
 
-  if (scene.textures.exists(d.klass.sprite)) {
-    const spr = add(scene.add.sprite(cx + w / 2 - 70, top + 80, d.klass.sprite).setOrigin(0.5, 1).setScale(4));
-    if (!d.dead && scene.anims.exists(`${d.klass.sprite}-idle`)) spr.play(`${d.klass.sprite}-idle`);
+  const sprite = d.team === 'enemy' ? `${d.klass.sprite}-enemy` : d.klass.sprite;
+  if (scene.textures.exists(sprite)) {
+    const spr = add(scene.add.sprite(cx + w / 2 - 70, top + 80, sprite).setOrigin(0.5, 1).setScale(4));
+    if (!d.dead && scene.anims.exists(`${sprite}-idle`)) spr.play(`${sprite}-idle`);
   }
 
   // PV et XP
